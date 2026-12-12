@@ -1,0 +1,756 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vía — Mensajería P2P cifrada, sin número de teléfono</title>
+  <meta name="description" content="Mensajería P2P con cifrado de punta a punta, sin número de teléfono. Sesiones híbridas P-256 + ML-KEM-768 por defecto. Agentes MCP con aprobación humana. Sin auditoría externa todavía.">
+  <link rel="icon" href="/brand/symbol.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/landing/landing.css">
+</head>
+<body>
+  <div id="lp-scroll-progress" aria-hidden="true"></div>
+
+  <header class="lp-nav">
+    <div class="lp-container lp-nav-inner">
+      <a class="lp-brand" href="/landing/">
+        <span class="lp-brand-mark"><img src="/brand/symbol.svg" alt="" width="20" height="20"></span>
+        <span class="lp-brand-name">Vía</span>
+      </a>
+
+      <nav class="lp-nav-links" aria-label="Secciones">
+        <a href="#seguridad" data-i18n="navPqc">Post-Cuántico</a>
+        <a href="#casos" data-i18n="navCases">Casos de uso</a>
+        <a href="#ventajas" data-i18n="navBenefits">Ventajas</a>
+        <a href="#descargar" data-i18n="navDownloads">Apps</a>
+        <a href="https://github.com/tanoy2k/via-p2p#readme" target="_blank" rel="noopener noreferrer" data-i18n="navTech">GitHub</a>
+      </nav>
+
+      <div class="lp-nav-actions">
+        <div class="lp-lang-switch" role="group" aria-label="Idioma">
+          <button type="button" class="lp-lang-btn is-active" data-lp-lang="es">ES</button>
+          <button type="button" class="lp-lang-btn" data-lp-lang="en">EN</button>
+        </div>
+        <button type="button" class="lp-icon-btn" id="lp-theme-toggle" aria-label="Cambiar tema" title="Cambiar tema">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+        <button type="button" class="lp-btn lp-btn-primary lp-magnetic" id="lp-nav-enter" data-i18n="navTry">Entrá ahora</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- SPATIAL PARALLAX HERO + INSTANT 1-CLICK ENTRY + GAMIFIED LIVE NETWORK -->
+    <section class="lp-hero parallax-wrapper">
+      <div class="lp-ambient-orb orb-a parallax-layer" data-parallax-speed="-0.18" aria-hidden="true"></div>
+      <div class="lp-ambient-orb orb-b parallax-layer" data-parallax-speed="0.24" aria-hidden="true"></div>
+      <div class="lp-grid-mesh parallax-layer" data-parallax-speed="-0.08" aria-hidden="true"></div>
+
+      <div class="lp-container lp-hero-layout">
+        <div class="lp-hero-head">
+          <span class="lp-pill-kicker">
+            <span class="lp-live-dot" aria-hidden="true"></span>
+            <span data-i18n="heroKicker">Privado desde el primer segundo · Sin nube · Sin dar tu número</span>
+          </span>
+
+          <h1 data-i18n-html="heroTitle">Internet ya no es privado. <span class="lp-h1-accent">Tus chats sí.</span></h1>
+          <p class="lp-lead" data-i18n="heroLead">Chateá y compartí fotos, videos 4K, historias, música, PDFs y renders directo entre tus pantallas — cifrado de punta a punta, listo para el futuro y sin servidores guardando tu vida.</p>
+
+          <!-- CLEAN 1-CLICK CTA ROW (no clunky @nick box) -->
+          <div class="lp-hero-cta-row">
+            <a href="/v2/" class="lp-btn lp-btn-primary lp-btn-hero lp-magnetic" id="lp-hero-submit">
+              <span data-i18n="heroEnterBtn">Entrá ahora</span>
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h12M11 5l5 5-5 5"/></svg>
+            </a>
+            <a href="#descargar" class="lp-btn lp-btn-ghost lp-btn-hero-sec">
+              <span data-i18n="heroDlShort">Descargar app</span>
+            </a>
+          </div>
+
+          <div class="lp-hero-quick">
+            <button type="button" class="lp-quick-pill" id="lp-hero-drop" data-i18n="heroDropQuick">Subir archivo con QR temporal</button>
+          </div>
+        </div>
+
+        <!-- LIVE MULTI-MEDIA STREAM SHOWCASE (Texting, Videos/Stories, Music, PDFs & 4K Renders) -->
+        <div class="lp-stage-wrap">
+          <div class="lp-tilt-stage" id="lp-tilt-stage">
+            <div class="lp-showcase-window lp-spotlight parallax-layer" data-parallax-speed="0.06">
+              <div class="lp-window-bar">
+                <div class="lp-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+                <div class="lp-net-live-pill">
+                  <span class="lp-live-dot" aria-hidden="true"></span>
+                  <span data-i18n="netStatus">Directo entre tus pantallas · Cifrado E2EE</span>
+                </div>
+                <span class="lp-badge-lime" id="lp-showcase-speed">Al instante</span>
+              </div>
+
+              <div class="lp-showcase-tabs" role="tablist" aria-label="Flujos reales en Vía">
+                <button type="button" class="lp-sc-tab is-active" data-sc-tab="chat" role="tab" aria-selected="true">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.3 7.6L4 21l1.4-4.7A8.5 8.5 0 1 1 21 12Z"/></svg>
+                  <span data-i18n="scTabChat">Chats y Stickers</span>
+                </button>
+                <button type="button" class="lp-sc-tab" data-sc-tab="video" role="tab" aria-selected="false">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><polygon points="10,9 15.5,12 10,15"/></svg>
+                  <span data-i18n="scTabVideo">Videos e Historias</span>
+                </button>
+                <button type="button" class="lp-sc-tab" data-sc-tab="music" role="tab" aria-selected="false">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                  <span data-i18n="scTabMusic">Música</span>
+                </button>
+                <button type="button" class="lp-sc-tab" data-sc-tab="pdf" role="tab" aria-selected="false">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  <span data-i18n="scTabPdf">PDF y QR</span>
+                </button>
+                <button type="button" class="lp-sc-tab" data-sc-tab="render" role="tab" aria-selected="false">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                  <span data-i18n="scTabRender">Renders 4K</span>
+                </button>
+              </div>
+
+              <div class="lp-showcase-stage" id="lp-showcase-stage">
+                <!-- Dynamically animated by landing.js -->
+              </div>
+
+              <div class="lp-showcase-foot">
+                <span class="lp-sc-route">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  <span id="lp-sc-route-label">MacBook Pro → Android · Directo entre pantallas</span>
+                </span>
+                <span class="lp-sc-cipher" data-i18n="scCipherPill">Privado de punta a punta</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INTERACTIVE BENTO PLAYGROUND (Zero Jargon, Tactile Toys) -->
+    <section class="lp-section" id="interactivo">
+      <div class="lp-container">
+        <div class="lp-bento">
+          <!-- BENTO 1: 1-View Self-Destruct Simulator -->
+          <article class="lp-card lp-card-wide lp-spotlight lp-scroll-card">
+            <div class="lp-card-top">
+              <div>
+                <span class="lp-tag-pill" data-i18n="b1Tag">MODO 1 SOLA VISTA</span>
+                <h2 data-i18n="b1Title">Mandás un link, lo abren una vez y desaparece</h2>
+              </div>
+              <button type="button" class="lp-btn lp-btn-secondary lp-btn-sm" id="demo-burn-reset" hidden data-i18n="b1Reset">Probar otra vez</button>
+            </div>
+
+            <div class="lp-demo-stage" id="demo-burn-stage">
+              <div class="lp-file-capsule" id="demo-burn-capsule">
+                <div class="lp-file-meta">
+                  <span class="lp-file-ext" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="m21 15-4.5-4.5L9 18"/></svg></span>
+                  <div>
+                    <strong>foto_fiesta.jpg</strong>
+                    <small data-i18n="b1Meta">Calidad original · Se borra apenas la abren</small>
+                  </div>
+                </div>
+                <button type="button" class="lp-btn lp-btn-primary lp-magnetic" id="demo-burn-trigger" data-i18n="b1Action">Abrir archivo</button>
+              </div>
+            </div>
+          </article>
+
+          <!-- BENTO 2: Phone <-> PC Magic Copy-Paste -->
+          <article class="lp-card lp-spotlight lp-scroll-card">
+            <div class="lp-card-top">
+              <div>
+                <span class="lp-tag-pill" data-i18n="b2Tag">COPIAR Y PEGAR MÁGICO</span>
+                <h2 data-i18n="b2Title">Copiás en el celu, pegás en la compu</h2>
+              </div>
+            </div>
+
+            <div class="lp-clip-demo" id="demo-clip-stage">
+              <div class="lp-clip-row">
+                <span class="lp-clip-dev"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> Celu</span>
+                <code class="lp-clip-code">Clave: 849 201</code>
+                <button type="button" class="lp-btn lp-btn-primary lp-btn-sm lp-magnetic" id="demo-clip-trigger" data-i18n="b2Btn">Pasar</button>
+              </div>
+              <div class="lp-clip-arc" aria-hidden="true"><span id="demo-clip-spark"></span></div>
+              <div class="lp-clip-row lp-clip-target" id="demo-clip-mac">
+                <span class="lp-clip-dev"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg> Compu</span>
+                <code class="lp-clip-output is-sending" id="demo-clip-out" data-i18n="b2Wait">Enviando…</code>
+              </div>
+            </div>
+          </article>
+
+          <!-- BENTO 3: Clean Social Links + Live Reactions -->
+          <article class="lp-card lp-spotlight lp-scroll-card">
+            <div class="lp-card-top">
+              <div>
+                <span class="lp-tag-pill" data-i18n="b3Kicker">LINKS LIMPIOS Y REACCIONES</span>
+                <h2 data-i18n="b3Title">Compartí reels y links sin rastreadores</h2>
+              </div>
+            </div>
+
+            <div class="lp-clean-demo">
+              <button type="button" class="lp-url-pill is-clean" id="demo-url-toggle" title="Tocar para ver enlace original vs limpio">
+                <span class="lp-url-host">instagram.com/reel/C9x</span><span class="lp-url-junk" id="demo-url-junk">?igsh=espia92&amp;utm=track</span>
+                <span class="lp-url-badge" id="demo-url-badge" data-i18n="b3Cleaned">Auto-limpio (opt-in)</span>
+              </button>
+
+              <div class="lp-react-strip" role="group" aria-label="Probar reacciones">
+                <button type="button" class="lp-react-pill is-on" data-demo-react="🔥"><span>🔥</span><b>4</b></button>
+                <button type="button" class="lp-react-pill" data-demo-react="❤️"><span>❤️</span><b>2</b></button>
+                <button type="button" class="lp-react-pill" data-demo-react="😂"><span>😂</span><b>1</b></button>
+                <button type="button" class="lp-react-pill" data-demo-react="👀"><span>👀</span><b>0</b></button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- POST-QUANTUM DAY-ZERO FLAGSHIP SECTION -->
+    <section class="lp-section lp-pqc-section" id="seguridad">
+      <div class="lp-container">
+        <div class="lp-pqc-banner lp-spotlight lp-scroll-card">
+          <div class="lp-pqc-head">
+            <span class="lp-pqc-badge">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 5-3.5 8.5-7 9.5-3.5-1-7-4.5-7-9.5V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+              <span data-i18n="pqcBadge">POST-CUÁNTICO, CON LÍMITES CLAROS</span>
+            </span>
+            <h2 data-i18n="pqcTitle">Cifrado híbrido post-cuántico entre tus apps.</h2>
+            <p class="lp-pqc-lead" data-i18n="pqcLead">Cada sesión por internet entre apps actualizadas (escritorio, Android y web) combina P-256 con ML-KEM-768 (NIST FIPS 203) de forma automática: para leer el tráfico habría que romper los dos. Con versiones viejas la sesión sigue siendo clásica. En tu misma Wi-Fi la conexión va por TLS con certificados P-256 fijados.</p>
+          </div>
+
+          <div class="lp-pqc-stack" aria-label="Privacidad y seguridad">
+            <div class="lp-pqc-pill"><strong data-i18n="pqcPill1Title">Híbrido P-256 + ML-KEM-768</strong><span data-i18n="pqcPill1">Por defecto en las apps actualizadas; sin vuelta atrás una vez negociado</span></div>
+            <div class="lp-pqc-pill"><strong data-i18n="pqcPill2Title">Llaves solo en tu equipo</strong><span data-i18n="pqcPill2">Tu identidad protegida por tu biometría local</span></div>
+            <div class="lp-pqc-pill"><strong data-i18n="pqcPill3Title">Cifrado E2EE · 0 Rastreadores</strong><span data-i18n="pqcPill3">Tu contenido cifrado de punta a punta, sin telemetría</span></div>
+          </div>
+
+          <div class="lp-pqc-pillars">
+            <div class="lp-pqc-pillar">
+              <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+              <div>
+                <h3 data-i18n="pqcP1Title">Sin número de teléfono ni correo</h3>
+                <p data-i18n="pqcP1Desc">Tu identidad es solo tu <code>@apodo</code> y un Pasaporte QR criptográfico protegido con Touch ID / biometría local.</p>
+              </div>
+            </div>
+            <div class="lp-pqc-pillar">
+              <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><line x1="3" y1="3" x2="21" y2="21"/></svg></span>
+              <div>
+                <h3 data-i18n="pqcP2Title">Presencia privada por defecto</h3>
+                <p data-i18n="pqcP2Desc">Nadie ve cuándo estás conectado ni recibe telemetría de tus hábitos, salvo que vos elijas compartirlo.</p>
+              </div>
+            </div>
+            <div class="lp-pqc-pillar">
+              <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"/></svg></span>
+              <div>
+                <h3 data-i18n="pqcP3Title">Red directa LAN Gigabit + WebRTC</h3>
+                <p data-i18n="pqcP3Desc">En tu misma Wi-Fi los archivos vuelan directo entre dispositivos sin tocar internet ni pagar almacenamiento en la nube.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- TECHNICAL ARCHITECTURE: COMPACT CRYPTO SPEC (transport flow lives inside SPEC TÉCNICA) -->
+          <div class="lp-tech-arch" aria-label="Protocolo criptográfico via.v2 y gobernanza agéntica">
+            <div class="lp-tech-head">
+              <span class="lp-tech-kicker" data-i18n="archKicker">PROTOCOLO BINARIO via.v2 &amp; GOBERNANZA AGÉNTICA (MIT)</span>
+              <a class="lp-tech-link" href="https://github.com/tanoy2k/via-p2p#criptograf%C3%ADa-post-cu%C3%A1ntica-y-protocolo-viav2" target="_blank" rel="noopener noreferrer" data-i18n="archReadSpec">Ver spec técnica en GitHub ↗</a>
+            </div>
+
+            <div class="lp-crypto-grid">
+              <div class="lp-crypto-item">
+                <code class="lp-crypto-code">Relay · HKDF-SHA-256 · AES-256-GCM</code>
+                <strong data-i18n="cr1Title">P-256 + ML-KEM-768 (NIST FIPS 203)</strong>
+                <p data-i18n="cr1Desc">Por defecto en cada sesión por el relay, en escritorio, Android y web. Los dos secretos se combinan con HKDF-SHA-256 y cada sobre va cifrado con AES-256-GCM.</p>
+              </div>
+              <div class="lp-crypto-item">
+                <code class="lp-crypto-code">Buzón · Ed25519 · AES-256-GCM</code>
+                <strong data-i18n="cr2Title">Buzón: X25519 + ML-KEM-768</strong>
+                <p data-i18n="cr2Desc">Lo que no se entrega en vivo queda sellado a la clave de buzón del equipo destino, con AES-256-GCM y firma Ed25519, hasta 7 días.</p>
+              </div>
+              <div class="lp-crypto-item">
+                <code class="lp-crypto-code">Anti-replay · ±120 s</code>
+                <strong data-i18n="cr3Title">Contra repeticiones</strong>
+                <p data-i18n="cr3Desc">Cada sobre lleva hora e identificador al azar: se descarta si tiene más de 120 segundos o si ya se vio. No hay 0-RTT ni relleno de tamaño: el relay ve tamaños y horarios.</p>
+              </div>
+              <div class="lp-crypto-item">
+                <code class="lp-crypto-code">MCP · HITL · Book Firmado</code>
+                <strong data-i18n="cr4Title">Canales cifrados para agentes y decisiones en el Book</strong>
+                <p data-i18n="cr4Desc">Un agente reporta avances, adjunta evidencia y pide aprobación humana; cada decisión y su firma quedan en el Book sin plataformas propietarias.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- REAL-WORLD USE CASES SECTION -->
+    <section class="lp-section" id="casos">
+      <div class="lp-container">
+        <div class="lp-section-head lp-scroll-card">
+          <span class="lp-tag-pill" data-i18n="casesKicker">CASOS DE USO REALES</span>
+          <h2 data-i18n="casesTitle">Para qué usa Vía la gente todos los días</h2>
+          <p data-i18n="casesSub">Desde mandar un render 4K del estudio al celular hasta firmar un contrato confidencial sin subirlo jamás a un servidor de terceros.</p>
+        </div>
+
+        <div class="lp-cases-grid">
+          <article class="lp-case-card lp-spotlight lp-scroll-card">
+            <div class="lp-case-top">
+              <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2.5"/></svg></span>
+              <span class="lp-case-tag" data-i18n="c1Tag">CREADORES Y ESTUDIOS</span>
+            </div>
+            <h3 data-i18n="c1Title">Renders 4K, historias y fotos RAW sin compresión</h3>
+            <p data-i18n="c1Desc">Editás un reel o un render de 4 GB en tu Mac o PC y lo pasás directo al celular por Wi-Fi Gigabit (velocidad según tu red local) — sin subir a Drive, sin WeTransfer y sin que WhatsApp destruya la calidad.</p>
+            <div class="lp-case-chips"><span>ProRes / MP4</span><span>RAW / HEIC</span><span data-i18n="chipNoComp">0% compresión</span></div>
+          </article>
+
+          <article class="lp-case-card lp-spotlight lp-scroll-card">
+            <div class="lp-case-top">
+              <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg></span>
+              <span class="lp-case-tag" data-i18n="c2Tag">LEGAL, FINANZAS Y SALUD</span>
+            </div>
+            <h3 data-i18n="c2Title">PDFs, contratos y estudios que nunca tocan la nube</h3>
+            <p data-i18n="c2Desc">Mandá recibos, escrituras, presupuestos o resultados médicos con cifrado post-cuántico, QR temporal de 15 minutos o modo 1 sola vista para que nadie los archive en un servidor ajeno.</p>
+            <div class="lp-case-chips"><span>PDF cifrado</span><span>QR 15 min</span><span>1 sola vista</span></div>
+          </article>
+
+          <article class="lp-case-card lp-spotlight lp-scroll-card">
+            <div class="lp-case-top">
+              <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+              <span class="lp-case-tag" data-i18n="c3Tag">AMIGOS, MÚSICA Y GRUPOS</span>
+            </div>
+            <h3 data-i18n="c3Title">Chat privado, música lossless y links sin espías</h3>
+            <p data-i18n="c3Desc">Compartí demos en FLAC/WAV, historias de Instagram o hilos de X sin rastreadores, chateá usando solo tu @apodo y armá grupos con videollamadas E2EE.</p>
+            <div class="lp-case-chips"><span>Solo @apodo</span><span>FLAC / WAV</span><span>Sin trackers</span></div>
+          </article>
+
+          <article class="lp-case-card lp-spotlight lp-scroll-card">
+            <div class="lp-case-top">
+              <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span>
+              <span class="lp-case-tag" data-i18n="c4Tag">DEVS Y WORKFLOWS CON IA</span>
+            </div>
+            <h3 data-i18n="c4Title">Canales cifrados para agentes IA y Book de aprobaciones</h3>
+            <p data-i18n="c4Desc">Un agente puede registrar un canal cifrado vía MCP para reportar avances, compartir evidencia y solicitar aprobación humana. Cada decisión y su firma quedan en el Book, sin depender de plataformas propietarias.</p>
+            <div class="lp-case-chips"><span>MCP + HITL</span><span>Book firmado</span><span>Licencia MIT</span></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- CORE ADVANTAGES GRID (Everything People Actually Want Today) -->
+    <section class="lp-section" id="ventajas">
+      <div class="lp-container">
+        <div class="lp-section-head lp-scroll-card">
+          <span class="lp-tag-pill" data-i18n="advKicker">POR QUÉ VÍA</span>
+          <h2 data-i18n="advTitle">Todo lo que hoy buscás en una app, sin ceder tu privacidad</h2>
+          <p data-i18n="advSub">Pensada para la velocidad real del día a día: pasar archivos pesados, ver reels sin trackers, hacer videollamadas privadas y conectar agentes de IA bajo tu control.</p>
+        </div>
+
+        <div class="lp-adv-grid">
+          <article class="lp-adv-card lp-spotlight lp-scroll-card">
+            <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3m4-3v7h-7"/></svg></span>
+            <h3 data-i18n="adv1Title">QR automático en 15 min y calidad original</h3>
+            <p data-i18n="adv1Desc">Soltás cualquier foto, video 4K o ZIP y al instante tenés un enlace temporal con QR listo para escanear sin cuentas ni compresión, o envío directo P2P a un chat o canal.</p>
+          </article>
+
+          <article class="lp-adv-card lp-spotlight lp-scroll-card">
+            <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="m16 10 6-3v10l-6-3z"/></svg></span>
+            <h3 data-i18n="adv2Title">Videollamadas E2EE con PiP</h3>
+            <p data-i18n="adv2Desc">Llamadas P2P cifradas de punta a punta y ventana Picture-in-Picture flotante que te sigue al cambiar de escritorio.</p>
+          </article>
+
+          <article class="lp-adv-card lp-spotlight lp-scroll-card">
+            <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2.5"/><polygon points="10,8.5 15.5,11 10,13.5"/><path d="M7 21h10"/></svg></span>
+            <h3 data-i18n="adv3Title">Visor QuickLook y enlaces sin rastreadores</h3>
+            <p data-i18n="adv3Desc">Abrí enlaces de sitios con contenido de videos o multimedia (fotos, música, series y otros) con relacionados, subtítulos CC y limpieza automática de parámetros espía (<code>utm</code>, <code>igsh</code>).</p>
+          </article>
+
+          <article class="lp-adv-card lp-spotlight lp-scroll-card">
+            <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+            <h3 data-i18n="adv4Title">Grupos y canales con gobernanza real</h3>
+            <p data-i18n="adv4Desc">Roles de Propietario y Sustitutos (Admins) con transferencia segura de propiedad, sincronización E2EE en tiempo real entre Mac, Android y Web, y avatares con recorte circular.</p>
+          </article>
+
+          <article class="lp-adv-card lp-spotlight lp-scroll-card">
+            <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/></svg></span>
+            <h3 data-i18n="adv5Title">Agentes IA (MCP) y Book de aprobaciones (HITL)</h3>
+            <p data-i18n="adv5Desc">Un agente registra un canal cifrado para reportar avances, adjuntar evidencia y pedir aprobación humana. Las decisiones y sus firmas quedan en el Book, sin depender de plataformas propietarias.</p>
+          </article>
+
+          <article class="lp-adv-card lp-spotlight lp-scroll-card">
+            <span class="lp-adv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6"/><rect x="14" y="9" width="8" height="12" rx="2"/></svg></span>
+            <h3 data-i18n="adv6Title">Una sola app coherente en todos tus equipos</h3>
+            <p data-i18n="adv6Desc">Mac, Windows, Android (<code>app.via</code>) y Web con el mismo diseño nativo, modo claro/oscuro WCAG AAA, caché offline y actualizaciones al vuelo.</p>
+          </article>
+        </div>
+
+        <!-- INTERACTIVE AGENTIC HITL + BOOK GOVERNANCE DEMO -->
+        <div class="lp-hitl-card lp-spotlight lp-scroll-card" id="agentes">
+          <div class="lp-hitl-head">
+            <div>
+              <span class="lp-tag-pill" data-i18n="hitlKicker">GOBERNANZA AGÉNTICA · MCP + HITL + BOOK (MIT)</span>
+              <h3 data-i18n="hitlTitle">Un agente reporta avances, comparte evidencia y vos firmás la decisión</h3>
+              <p data-i18n="hitlSub">Cada canal cifrado aísla permisos del agente. Las decisiones humanas y sus firmas criptográficas quedan en el <strong>Book</strong>, sin depender de plataformas propietarias.</p>
+            </div>
+            <button type="button" class="lp-btn lp-btn-secondary lp-btn-sm" id="demo-hitl-reset" hidden data-i18n="b1Reset">Probar otra vez</button>
+          </div>
+
+          <div class="lp-hitl-window" aria-label="Demo interactivo de aprobación humana con @asistente">
+            <div class="lp-hitl-bar">
+              <div class="lp-hitl-chan">
+                <span class="lp-hitl-dot" aria-hidden="true"></span>
+                <strong>#release-ops</strong>
+                <span class="lp-hitl-scope" data-i18n="hitlScope">Canal cifrado E2EE · MCP aislado</span>
+              </div>
+              <span class="lp-hitl-license">MIT · Book SHA-256</span>
+            </div>
+
+            <div class="lp-hitl-feed">
+              <div class="lp-hitl-msg">
+                <span class="lp-hitl-av is-agent" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/></svg>
+                </span>
+                <div class="lp-hitl-bubble">
+                  <div class="lp-hitl-meta"><strong>@asistente</strong> <span data-i18n="hitlRole">Agente · MCP</span></div>
+                  <p data-i18n="hitlMsg1">Compilé los binarios de la nueva versión y pasé la suite de tests (10/10 OK). Adjunto evidencia verificable antes de publicar.</p>
+                  <div class="lp-hitl-evidence">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                    <code>Via-mac-arm64.dmg · sha256:9f4c…8b1a · 10/10 tests</code>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lp-hitl-gate" id="demo-hitl-gate">
+                <div class="lp-hitl-gate-info">
+                  <span class="lp-hitl-gate-tag" data-i18n="hitlGateTag">SOLICITUD DE APROBACIÓN HUMANA (HITL)</span>
+                  <strong data-i18n="hitlGateAction">Publicar la nueva versión en GitHub Releases</strong>
+                </div>
+                <div class="lp-hitl-gate-actions" id="demo-hitl-actions">
+                  <button type="button" class="lp-btn lp-btn-secondary lp-btn-sm" id="demo-hitl-reject" data-i18n="hitlReject">Rechazar</button>
+                  <button type="button" class="lp-btn lp-btn-primary lp-btn-sm lp-magnetic" id="demo-hitl-approve" data-i18n="hitlApprove">Aprobar y firmar</button>
+                </div>
+              </div>
+
+              <div class="lp-hitl-book" id="demo-hitl-book" aria-live="polite">
+                <span class="lp-hitl-book-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 5-3.5 8.5-7 9.5-3.5-1-7-4.5-7-9.5V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+                </span>
+                <div class="lp-hitl-book-txt">
+                  <strong id="demo-hitl-book-title" data-i18n="hitlBookWait">Book en espera · Tocá «Aprobar y firmar» o «Rechazar» para ver el registro firmado</strong>
+                  <code id="demo-hitl-book-hash">ledger: sha256:4a91…0c2e · firma local Ed25519 · sin SaaS propietario</code>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- COMPARISON TABLE -->
+        <div class="lp-compare-card lp-scroll-card">
+          <div class="lp-compare-head">
+            <h3 data-i18n="cmpTitle">Vía frente a la mensajería tradicional en la nube</h3>
+          </div>
+          <div class="lp-compare-table" role="table" aria-label="Comparativa">
+            <div class="lp-compare-row is-header" role="row">
+              <span role="columnheader" data-i18n="cmpColFeature">Qué te importa hoy</span>
+              <span role="columnheader" class="is-via">Vía 2.0</span>
+              <span role="columnheader" data-i18n="cmpColOther">Apps en nube</span>
+            </div>
+            <div class="lp-compare-row" role="row">
+              <span role="cell" data-i18n="cmpR1">Sin dar tu número de teléfono, correo ni crear cuenta en servidores</span>
+              <span role="cell" class="is-yes">✓</span>
+              <span role="cell" class="is-no">✕</span>
+            </div>
+            <div class="lp-compare-row" role="row">
+              <span role="cell" data-i18n="cmpR2">Transferencia directa LAN/Wi-Fi sin subir a servidores intermedios</span>
+              <span role="cell" class="is-yes">✓</span>
+              <span role="cell" class="is-no">✕</span>
+            </div>
+            <div class="lp-compare-row" role="row">
+              <span role="cell" data-i18n="cmpR3">Fotos, videos 4K y archivos sin compresión ni servidores intermedios</span>
+              <span role="cell" class="is-yes">✓</span>
+              <span role="cell" class="is-no">✕</span>
+            </div>
+            <div class="lp-compare-row" role="row">
+              <span role="cell" data-i18n="cmpR4">Enlace y código QR temporal automático para compartir sin cuenta</span>
+              <span role="cell" class="is-yes">✓</span>
+              <span role="cell" class="is-no">✕</span>
+            </div>
+            <div class="lp-compare-row" role="row">
+              <span role="cell" data-i18n="cmpR5">Limpieza automática de rastreadores en links de X e Instagram</span>
+              <span role="cell" class="is-yes">✓</span>
+              <span role="cell" class="is-no">✕</span>
+            </div>
+            <div class="lp-compare-row" role="row">
+              <span role="cell" data-i18n="cmpR6">Agentes IA (MCP) aislados por canal con aprobación 2FA</span>
+              <span role="cell" class="is-yes">✓</span>
+              <span role="cell" class="is-no">✕</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HUMAN NUMBERS STRIP -->
+    <section class="lp-metrics-strip" aria-label="Por qué la gente elige Vía">
+      <div class="lp-container lp-metrics-grid lp-metrics-4">
+        <div class="lp-metric lp-scroll-card">
+          <strong data-i18n="m0Big">ML-KEM-768</strong>
+          <span data-i18n="m0">Post-cuántico en sesiones y buzón</span>
+        </div>
+        <div class="lp-metric lp-scroll-card">
+          <strong data-i18n="m1Big">Original</strong>
+          <span data-i18n="m1">Fotos y videos sin compresión</span>
+        </div>
+        <div class="lp-metric lp-scroll-card">
+          <strong data-i18n="m2Big">E2EE</strong>
+          <span data-i18n="m2">Contenido cifrado de punta a punta</span>
+        </div>
+        <div class="lp-metric lp-scroll-card">
+          <strong data-i18n="m3Big">Solo @apodo</strong>
+          <span data-i18n="m3">Sin dar tu número de teléfono</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- TECHNICAL DEEP-DIVE (FOR GEEKS & SECURITY AUDITORS) -->
+    <section class="lp-section lp-nerd-section" id="tecnico">
+      <div class="lp-container">
+        <details class="lp-nerd-box lp-spotlight lp-scroll-card">
+          <summary class="lp-nerd-summary">
+            <div class="lp-nerd-summary-left">
+              <span class="lp-nerd-chip" data-i18n="nerdBadge">SPEC TÉCNICA</span>
+              <h2 data-i18n="nerdTitle">Cifrado Post-Cuántico, E2EE y arquitectura P2P al detalle</h2>
+              <p data-i18n="nerdSub">P-256 + ML-KEM-768 · Ed25519 · AES-256-GCM · LAN Gigabit / WebRTC · MCP aislado con 2FA.</p>
+            </div>
+            <span class="lp-nerd-toggle" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </summary>
+
+          <div class="lp-nerd-body">
+            <div class="lp-nerd-grid">
+              <div class="lp-nerd-item">
+                <code>ML-KEM-768 (FIPS 203) + P-256</code>
+                <strong data-i18n="nerd1Title">Sesión híbrida post-cuántica</strong>
+                <p data-i18n="nerd1Desc">Cada sesión por el relay combina ECDH P-256 con ML-KEM-768 vía HKDF-SHA-256, en escritorio, Android y web. Una vez que un equipo habló post-cuántico, se rechaza volver al modo clásico.</p>
+              </div>
+              <div class="lp-nerd-item">
+                <code>E2EE · AES-256-GCM</code>
+                <strong data-i18n="nerd2Title">Cifrado autenticado de extremo a extremo</strong>
+                <p data-i18n="nerd2Desc">Por el relay, mensajes y archivos van con AES-256-GCM y claves efímeras de cada conexión. El buzón usa una clave de larga duración, sin secreto hacia adelante. El relay no lee el contenido, pero ve tamaños, horarios y quién habla con quién.</p>
+              </div>
+              <div class="lp-nerd-item">
+                <code>Ed25519 + Biometría Local</code>
+                <strong data-i18n="nerd3Title">Identidad criptográfica sin teléfono</strong>
+                <p data-i18n="nerd3Desc">Tu identidad es un par de llaves generado y sellado en tu hardware (Keychain / Android Keystore), verificable mediante Pasaporte QR y Touch ID / Face ID.</p>
+              </div>
+              <div class="lp-nerd-item">
+                <code>01 LAN · 02 WebRTC · 03 Relay Ciego</code>
+                <strong data-i18n="nerd4Title">Enrutamiento P2P en 3 niveles · 0 KB en nube</strong>
+                <p data-i18n="nerd4Desc">Prioriza la LAN directa (HTTPS y mDNS). Si hace falta, pasa a WebRTC o al relay. El relay ve metadatos de conexión, no el contenido: si el destinatario está desconectado, el mensaje espera sellado en su buzón hasta 7 días. La velocidad depende de tu red: no hay un mínimo garantizado.</p>
+              </div>
+              <div class="lp-nerd-item">
+                <code>MCP Scoped Tokens + HITL Book</code>
+                <strong data-i18n="nerd5Title">Gobernanza agéntica y Book firmado (MIT)</strong>
+                <p data-i18n="nerd5Desc">Un agente registra un canal cifrado para reportar avances, compartir evidencia y solicitar aprobación humana. Las decisiones y sus firmas Ed25519 + SHA-256 quedan en el Book sin plataformas propietarias.</p>
+              </div>
+              <div class="lp-nerd-item">
+                <code>Zero-Tracker Engine + Local AI</code>
+                <strong data-i18n="nerd6Title">Higiene de enlaces</strong>
+                <p data-i18n="nerd6Desc">Elimina parámetros espía (utm, igsh, fbclid) antes de resolver las vistas previas de enlaces.</p>
+              </div>
+            </div>
+            <div class="lp-nerd-foot">
+              <p style="font-size:12px;color:var(--muted);margin-bottom:12px;text-align:center;" data-i18n-html="nerdDisclaimer">La criptografía de Vía no tiene auditoría externa. El detalle de qué cubre y qué no está en <a href="https://github.com/tanoy2k/via-p2p/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>.</p>
+              <a class="lp-btn lp-btn-secondary lp-btn-sm" href="https://github.com/tanoy2k/via-p2p/blob/main/docs/README.md" target="_blank" rel="noopener noreferrer" data-i18n="nerdGithub">Abrir Wiki Técnica completa en GitHub ↗</a>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- APPS DOCK -->
+    <section class="lp-section" id="descargar">
+      <div class="lp-container">
+        <div class="lp-dock-header lp-scroll-card">
+          <h2 data-i18n="dlTitle">Descargá la última versión de Vía en tu celu o compu</h2>
+          <p data-i18n="dlSub">Binarios <code>app.via</code> con actualizaciones directas y <a href="https://github.com/tanoy2k/via-p2p/blob/main/SECURITY.md" target="_blank" rel="noopener">verificación SHA-256</a>, o usala desde el navegador.</p>
+        </div>
+
+        <div class="lp-dock-grid">
+          <a class="lp-dock-card lp-spotlight lp-scroll-card" href="https://github.com/tanoy2k/via-p2p/releases/latest" target="_blank" rel="noopener noreferrer">
+            <span class="lp-dock-os">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>
+              macOS
+            </span>
+            <small data-i18n="dlMacSub">Apple Silicon · .dmg</small>
+          </a>
+          <a class="lp-dock-card lp-spotlight lp-scroll-card" href="https://github.com/tanoy2k/via-p2p/releases/latest" target="_blank" rel="noopener noreferrer">
+            <span class="lp-dock-os">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg>
+              Windows
+            </span>
+            <small data-i18n="dlWinSub">Windows 10 / 11 · .exe</small>
+          </a>
+          <a class="lp-dock-card lp-spotlight lp-scroll-card" id="lp-dl-android" href="https://github.com/tanoy2k/via-p2p/releases/latest" target="_blank" rel="noopener noreferrer">
+            <span class="lp-dock-os">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+              Android
+            </span>
+            <small data-i18n="dlAndSub">app.via · APK + OTA</small>
+          </a>
+          <button type="button" class="lp-dock-card lp-dock-pwa lp-spotlight lp-scroll-card" id="lp-dock-web">
+            <span class="lp-dock-os">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+              <span data-i18n="dlWebTitle">Entrar vía Web</span>
+            </span>
+            <small data-i18n="dlWebSub">iPhone · Mac · PC · Sin instalar</small>
+          </button>
+        </div>
+
+        <div class="lp-cli-box lp-spotlight lp-scroll-card" aria-label="Instalación por consola">
+          <div class="lp-cli-head">
+            <span class="lp-cli-title">Instalar por consola</span>
+            <div class="lp-cli-tabs" role="tablist">
+              <button type="button" class="lp-cli-tab is-active" data-cli-os="mac" role="tab" aria-selected="true">macOS</button>
+              <button type="button" class="lp-cli-tab" data-cli-os="linux" role="tab" aria-selected="false">Linux</button>
+              <button type="button" class="lp-cli-tab" data-cli-os="win" role="tab" aria-selected="false">Windows</button>
+              <button type="button" class="lp-cli-tab" data-cli-os="android" role="tab" aria-selected="false">Android</button>
+            </div>
+          </div>
+          <div class="lp-cli-cmd-row" id="lp-cli-row">
+            <code id="lp-cli-code">curl -fsSL https://via-p2p.pages.dev/install.sh | sh</code>
+            <button type="button" class="lp-cli-copy" id="lp-cli-copy" aria-label="Copiar comando" title="Copiar comando">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+          </div>
+          <div class="lp-cli-alt" id="lp-cli-alt">
+            Revisá el <a href="https://github.com/tanoy2k/via-p2p/blob/main/scripts/install.sh" target="_blank" rel="noopener">script</a> antes de ejecutarlo. Verifica cada descarga contra <code>SHA256SUMS</code> (<a href="https://github.com/tanoy2k/via-p2p/blob/main/SECURITY.md#verifying-a-release" target="_blank" rel="noopener">cómo verificar</a>).
+          </div>
+        </div>
+
+        <div class="lp-faq-section" id="faq">
+          <div class="lp-faq-head">
+            <span class="lp-tag-pill" data-i18n="faqKicker">FAQ</span>
+            <div class="lp-tech-head" style="width:100%">
+              <h3 data-i18n="faqTitle">Preguntas frecuentes y primeros pasos</h3>
+              <a class="lp-tech-link" href="https://github.com/tanoy2k/via-p2p/blob/main/docs/README.md" target="_blank" rel="noopener noreferrer" data-i18n="faqWikiAll">Ver Wiki Técnica completa ↗</a>
+            </div>
+          </div>
+
+          <div class="lp-faq-list">
+            <details class="lp-trust-note">
+              <summary class="lp-trust-summary">
+                <span data-i18n="faq1Q">¿Cómo creo mi usuario / @apodo sin dar mi número de teléfono?</span>
+                <span class="lp-nerd-toggle lp-trust-toggle" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </span>
+              </summary>
+              <div class="lp-trust-body" data-i18n-html="faq1A">
+                <p>Al abrir Vía por primera vez se genera automáticamente tu identidad criptográfica <code>Ed25519</code> en tu equipo, sin mail ni teléfono. Podés elegir o cambiar tu <code>@apodo</code> y tu avatar en <strong>Ajustes → Mi cuenta</strong>, y compartir tu <strong>Pasaporte QR</strong> cuando quieras. <a href="https://github.com/tanoy2k/via-p2p/blob/main/docs/getting-started.md#1-create-your-account" target="_blank" rel="noopener noreferrer">Ver paso a paso en la Wiki ↗</a></p>
+              </div>
+            </details>
+
+            <details class="lp-trust-note">
+              <summary class="lp-trust-summary">
+                <span data-i18n="faq2Q">¿Cómo activo la biometría del teléfono (Face ID / Huella / Touch ID) o 2FA?</span>
+                <span class="lp-nerd-toggle lp-trust-toggle" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </span>
+              </summary>
+              <div class="lp-trust-body" data-i18n-html="faq2A">
+                <p>Tus claves privadas se sellan en el hardware de tu dispositivo (Keychain en macOS, Android Keystore en celular). Desde <strong>Ajustes → Seguridad</strong> activás el bloqueo biométrico y la verificación <strong>2FA local</strong> (opcional: reserva tu @nick, te da la insignia ✓ y firma aprobaciones de agentes en el Book). <a href="https://github.com/tanoy2k/via-p2p/blob/main/docs/getting-started.md#2-protect-your-account-optional-recommended" target="_blank" rel="noopener noreferrer">Ver guía de seguridad en la Wiki ↗</a></p>
+              </div>
+            </details>
+
+            <details class="lp-trust-note">
+              <summary class="lp-trust-summary">
+                <span data-i18n="faq3Q">¿Cómo agrego contactos a mi agenda o vinculo mis propios equipos?</span>
+                <span class="lp-nerd-toggle lp-trust-toggle" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </span>
+              </summary>
+              <div class="lp-trust-body" data-i18n-html="faq3A">
+                <p>Tocá <strong>Contactos → Conectar</strong> (o el botón <code>+</code> en Chats): podés escanear el <strong>QR con cámara en vivo</strong>, pegar el <code>@apodo</code> / enlace de invitación de otra persona, o conectar en 1 toque tus equipos detectados automáticamente en el mismo Wi-Fi. <a href="https://github.com/tanoy2k/via-p2p/blob/main/docs/getting-started.md#3-add-contacts" target="_blank" rel="noopener noreferrer">Ver paso a paso en la Wiki ↗</a></p>
+              </div>
+            </details>
+
+            <details class="lp-trust-note">
+              <summary class="lp-trust-summary">
+                <span data-i18n="faq4Q">¿Cómo creo un grupo o canal privado y sumo integrantes?</span>
+                <span class="lp-nerd-toggle lp-trust-toggle" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </span>
+              </summary>
+              <div class="lp-trust-body" data-i18n-html="faq4A">
+                <p>Desde <strong>Chats</strong> tocá <code>+</code> → <strong>Nuevo grupo / canal</strong>, elegí nombre, foto circular y visibilidad (privado E2EE o con enlace de invitación). Después sumás contactos desde tu agenda local o compartiendo el QR del grupo, con roles de Propietario y Administradores. <a href="https://github.com/tanoy2k/via-p2p/blob/main/docs/getting-started.md#7-groups-and-channels" target="_blank" rel="noopener noreferrer">Ver guía de grupos en la Wiki ↗</a></p>
+              </div>
+            </details>
+
+            <details class="lp-trust-note">
+              <summary class="lp-trust-summary">
+                <span data-i18n="faq6Q">¿Cómo envío archivos pesados, notas de voz / video corto o comparto desde Android?</span>
+                <span class="lp-nerd-toggle lp-trust-toggle" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </span>
+              </summary>
+              <div class="lp-trust-body" data-i18n-html="faq6A">
+                <p>Arrastrá archivos al chat o tocá <strong>Compartir → Vía</strong> desde cualquier app de Android para elegir el chat destino. El botón derecho alterna <strong>Micrófono ↔ Video corto</strong> con vista previa antes de enviar y gesto <code>↑</code> para manos libres. <a href="https://github.com/tanoy2k/via-p2p/blob/main/docs/getting-started.md#5-messages-voice-notes-and-short-videos" target="_blank" rel="noopener noreferrer">Ver guía multimedia en la Wiki ↗</a></p>
+              </div>
+            </details>
+
+            <details class="lp-trust-note">
+              <summary class="lp-trust-summary">
+                <span data-i18n="faq7Q">¿Cómo hago llamadas, videollamadas o comparto pantalla?</span>
+                <span class="lp-nerd-toggle lp-trust-toggle" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </span>
+              </summary>
+              <div class="lp-trust-body" data-i18n-html="faq7A">
+                <p>Toque corto en <strong>Llamar</strong> inicia voz; mantener apretado inicia videollamada P2P. En Mac/Windows podés elegir pantalla completa o ventana, y en Android usa llamadas nativas <code>CallStyle</code> sobre pantalla bloqueada con respuestas rápidas. <a href="https://github.com/tanoy2k/via-p2p/blob/main/docs/getting-started.md#8-calls-video-and-screen-sharing" target="_blank" rel="noopener noreferrer">Ver guía de llamadas en la Wiki ↗</a></p>
+              </div>
+            </details>
+
+            <details class="lp-trust-note">
+              <summary class="lp-trust-summary">
+                <span data-i18n="faq5Q">¿Cómo conecto agentes de IA vía MCP y uso el Book de aprobaciones?</span>
+                <span class="lp-nerd-toggle lp-trust-toggle" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </span>
+              </summary>
+              <div class="lp-trust-body" data-i18n-html="faq5A">
+                <p>En <strong>Ajustes → Agentes e integraciones (MCP)</strong> creás un token acotado para los canales que autorices y lo cargás en tu cliente MCP (<code>node app/mcp.js</code>). El agente reporta avances, comparte evidencia y solicita aprobación humana (<code>send_decision</code>); cada firma queda en el <strong>Book</strong>. <a href="https://github.com/tanoy2k/via-p2p/blob/main/docs/mcp.md" target="_blank" rel="noopener noreferrer">Ver guía técnica MCP en la Wiki ↗</a></p>
+              </div>
+            </details>
+
+            <details class="lp-trust-note">
+              <summary class="lp-trust-summary">
+                <span data-i18n="trustSummary">¿Aviso de "desarrollador no verificado" al abrir por primera vez?</span>
+                <span class="lp-nerd-toggle lp-trust-toggle" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </span>
+              </summary>
+              <div class="lp-trust-body" data-i18n-html="trustBody">
+                <p><strong>macOS:</strong> <em>Clic derecho → Abrir</em> en <code>Via.app</code>. <strong>Windows:</strong> <em>Más información → Ejecutar</em>. <strong>Sin carteles:</strong> entrá directo desde el botón de arriba. <a href="https://github.com/tanoy2k/via-p2p/blob/main/docs/maintainers/releasing.md" target="_blank" rel="noopener noreferrer">Ver verificación SHA-256 y releases en la Wiki ↗</a></p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="lp-footer">
+    <div class="lp-container lp-footer-inner">
+      <div class="lp-brand">
+        <span class="lp-brand-mark lp-brand-mark-sm"><img src="/brand/symbol.svg" alt="" width="14" height="14"></span>
+        <span data-i18n="footerBrand">Vía · Gratis y de código abierto</span>
+      </div>
+      <div class="lp-footer-links">
+        <a href="https://github.com/tanoy2k/via-p2p/blob/main/docs/README.md" target="_blank" rel="noopener noreferrer" data-i18n="footerTech">Wiki técnica en GitHub ↗</a>
+        <a href="https://github.com/tanoy2k/via-p2p/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/v2/modules/web-key.js" defer></script>
+  <script src="/landing/landing.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in Vía does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. Security issues do not belong here: report them privately (see SECURITY.md).
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - Android
+        - Web (via-p2p.pages.dev)
+        - CLI / MCP
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Vía version
+      description: Shown in Ajustes, or the release you installed (e.g. 1.0.2).
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      placeholder: e.g. macOS 15.2, Windows 11 24H2, Android 14
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Optional. Remove handles, IP addresses, keys, tokens and file names you do not want to make public.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this is not a duplicate.
+          required: true
+        - label: This is not a security vulnerability, and the report contains no personal data or secrets.
+          required: true

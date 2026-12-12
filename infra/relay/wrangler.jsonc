@@ -1,0 +1,49 @@
+{
+  "name": "via-relay",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-23",
+  "workers_dev": true,
+  // scheduled() in worker.js: erases legacy acct:<nick> copies, 25 accounts per run, then does nothing.
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MAILBOX",
+        "class_name": "Mailbox"
+      },
+      {
+        "name": "TELEGRAM_VAULT",
+        "class_name": "TelegramVault"
+      },
+      {
+        "name": "SHARE_ROOM",
+        "class_name": "ShareRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "Mailbox"
+      ]
+    },
+    {
+      "tag": "v2-telegram",
+      "new_sqlite_classes": [
+        "TelegramVault"
+      ]
+    },
+    {
+      "tag": "v3-share",
+      "new_sqlite_classes": [
+        "ShareRoom"
+      ]
+    }
+  ],
+  "observability": {
+    "enabled": false
+  }
+}

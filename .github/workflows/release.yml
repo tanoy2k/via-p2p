@@ -1,0 +1,241 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to build and publish (e.g. v2.0.0 or v2.0.0-rc.1)'
+        required: true
+        type: string
+
+# Every job only reads the repository; publish-release is the one job allowed to write (it creates the release).
+permissions:
+  contents: read
+
+env:
+  # Bundled into the desktop installers. Version and SHA-256 digests match vendor/cloudflared/PROVENANCE.md.
+  CLOUDFLARED_VERSION: '2026.7.3'
+
+jobs:
+  prepare-notes:
+    name: Validate tag and extract release notes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate the release tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then TAG="$INPUT_TAG"; else TAG="$REF_NAME"; fi
+          # vMAJOR.MINOR.PATCH with an optional pre-release suffix. [[ =~ ]] matches the whole value, newlines included.
+          semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'
+          if ! [[ "$TAG" =~ $semver ]]; then
+            echo "::error::The release tag is not a semantic version tag (vMAJOR.MINOR.PATCH[-pre-release])."
+            exit 1
+          fi
+          if ! git rev-parse -q --verify "refs/tags/${TAG}^{commit}" >/dev/null; then
+            echo "::error::Tag ${TAG} does not exist in this repository. Push the tag first."
+            exit 1
+          fi
+          # The tag names the version it builds: v2.0.0 and v2.0.0-rc.1 both need "version": "2.0.0" in the tagged
+          # package.json (the installers take their file names and the app its version from it).
+          VERSION="${TAG#v}"
+          BASE="${VERSION%%-*}"
+          PKG_VERSION="$(git show "refs/tags/${TAG}:package.json" | jq -r '.version // empty')"
+          if [ "$PKG_VERSION" != "$BASE" ]; then
+            echo "::error::Tag ${TAG} is version ${BASE}, but package.json at that tag says '${PKG_VERSION}'. Bump package.json (and the lockfile) or fix the tag."
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "base=${BASE}" >> "$GITHUB_OUTPUT"
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.version }}
+          BASE: ${{ steps.meta.outputs.base }}
+        run: |
+          set -euo pipefail
+          # A pre-release (v2.0.0-rc.1) uses its own section if there is one, otherwise the one of its version (2.0.0).
+          for v in "$VER" "$BASE"; do
+            git show "refs/tags/${TAG}:CHANGELOG.md" 2>/dev/null | awk -v ver="$v" '
+              index($0, "## [" ver "]") == 1 { found=1; print; next }
+              found && /^## \[/ { exit }
+              found { print }
+            ' > release-notes.md || true
+            if [ -s release-notes.md ]; then break; fi
+          done
+          if [ ! -s release-notes.md ]; then
+            {
+              echo "## Vía ${TAG}"
+              echo ""
+              git log -n 25 --pretty=format:"- %s (%h)" "refs/tags/${TAG}"
+            } > release-notes.md
+          fi
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  build-desktop:
+    name: Desktop installers (${{ matrix.os }})
+    needs: prepare-notes
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            builder_args: '--mac dmg zip'
+            cf_asset: 'cloudflared-darwin-arm64.tgz'
+            cf_sha256: '90c5a4f914d705fd70c135dba6d80b1791d254b08d6d4136301941f88330dd09'
+            cf_dest: 'vendor/cloudflared/cloudflared-darwin-arm64'
+          - os: windows-latest
+            builder_args: '--win nsis zip --x64'
+            cf_asset: 'cloudflared-windows-amd64.exe'
+            cf_sha256: '8635da433b6df8194746e88ed9d2589566c20e38bfc2a80e431a348b7c765841'
+            cf_dest: 'vendor/cloudflared/cloudflared-win32-x64.exe'
+          - os: ubuntu-latest
+            builder_args: '--linux deb tar.gz --x64'
+            cf_asset: 'cloudflared-linux-amd64'
+            cf_sha256: '9d71c677db00134c1bd4144b7783486b654ad281b1ea62b4972098d19f770f17'
+            cf_dest: 'vendor/cloudflared/cloudflared-linux-x64'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ needs.prepare-notes.outputs.tag }}
+          persist-credentials: false
+
+      # No dependency cache in release builds: a cache entry written by another workflow run must not feed a release.
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      - name: Fetch the pinned cloudflared and verify its SHA-256
+        shell: bash
+        env:
+          CF_ASSET: ${{ matrix.cf_asset }}
+          CF_SHA256: ${{ matrix.cf_sha256 }}
+          CF_DEST: ${{ matrix.cf_dest }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          curl -fsSL --retry 3 -o "${tmp}/${CF_ASSET}" \
+            "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/${CF_ASSET}"
+          if command -v sha256sum >/dev/null 2>&1; then
+            got="$(sha256sum "${tmp}/${CF_ASSET}" | awk '{print $1}')"
+          else
+            got="$(shasum -a 256 "${tmp}/${CF_ASSET}" | awk '{print $1}')"
+          fi
+          if [ "$got" != "$CF_SHA256" ]; then
+            echo "::error::cloudflared ${CLOUDFLARED_VERSION} ${CF_ASSET}: SHA-256 mismatch (expected ${CF_SHA256}, got ${got})."
+            exit 1
+          fi
+          mkdir -p "$(dirname "$CF_DEST")"
+          case "$CF_ASSET" in
+            *.tgz)
+              mkdir "${tmp}/x"
+              tar -xzf "${tmp}/${CF_ASSET}" -C "${tmp}/x"
+              mv "${tmp}/x/cloudflared" "$CF_DEST"
+              ;;
+            *)
+              mv "${tmp}/${CF_ASSET}" "$CF_DEST"
+              ;;
+          esac
+          chmod +x "$CF_DEST"
+          echo "cloudflared ${CLOUDFLARED_VERSION} verified: ${CF_ASSET} ${got}"
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: Build installers
+        shell: bash
+        env:
+          BUILDER_ARGS: ${{ matrix.builder_args }}
+        # BUILDER_ARGS is split into words on purpose (it holds several electron-builder flags).
+        run: npx electron-builder $BUILDER_ARGS --publish never
+
+      - name: Upload installers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist-${{ matrix.os }}
+          # upload-artifact does not expand {a,b} braces; publish-release filters by extension.
+          path: release/v*/Via-*
+          if-no-files-found: error
+
+  # The Android APK is not built here: its release key stays on the maintainer's computer, which adds the signed APK,
+  # its update.json and their SHA256SUMS lines to this release with `node scripts/release-android.mjs --upload <tag>`.
+  publish-release:
+    name: Publish GitHub release
+    needs: [prepare-notes, build-desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build outputs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: artifacts
+
+      - name: Collect release files and write SHA256SUMS
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          find artifacts -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.zip' -o -name '*.deb' -o -name '*.tar.gz' \) -exec cp {} out/ \;
+          cd out
+          if [ -z "$(ls -A)" ]; then
+            echo "::error::No release files were built."
+            exit 1
+          fi
+          # One SHA256SUMS for every release file (sha256sum -c / shasum -a 256 -c format), plus a .sha256 per file.
+          sha256sum -- * > "${RUNNER_TEMP}/SHA256SUMS"
+          for f in *; do sha256sum -- "$f" > "${f}.sha256"; done
+          mv "${RUNNER_TEMP}/SHA256SUMS" SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare-notes.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Re-publishing: keep the SHA256SUMS lines of files this run did not build (the Android APK and update.json).
+            if gh release download "$TAG" --pattern SHA256SUMS --dir previous 2>/dev/null; then
+              awk 'NR == FNR { built[$2] = 1; next } !($2 in built)' out/SHA256SUMS previous/SHA256SUMS > previous/kept
+              cat previous/kept >> out/SHA256SUMS
+              sort -k2 -o out/SHA256SUMS out/SHA256SUMS
+            fi
+            gh release upload "$TAG" out/* --clobber
+          else
+            flags=(--latest)
+            # A pre-release tag (v1.2.0-beta.1) never becomes the release that install.sh and OTA pick as latest.
+            if [[ "$TAG" == *-* ]]; then flags=(--prerelease --latest=false); fi
+            gh release create "$TAG" out/* --verify-tag --title "Vía $TAG" \
+              --notes-file artifacts/release-notes/release-notes.md "${flags[@]}"
+          fi

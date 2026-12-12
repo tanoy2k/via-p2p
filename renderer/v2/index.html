@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="es" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vía — Espacio privado</title>
+  <link rel="icon" href="/brand/symbol.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/v2/v2.css">
+</head>
+<body>
+  <div class="v2-ambient" aria-hidden="true">
+    <div class="v2-glow v2-glow-a"></div>
+    <div class="v2-glow v2-glow-b"></div>
+  </div>
+
+  <div class="v2-app" id="v2-app">
+    <!-- Floating Pill Dock (Desktop: Chats/Compartir/Equipos/Actividad + footer Download/Security/Settings; Mobile: Chats/Equipos/Notificaciones/Ajustes) -->
+    <nav class="v2-dock" aria-label="Navegación principal">
+      <div class="v2-dock-group">
+        <button type="button" class="v2-dock-btn is-active" data-v2-tab="messages" aria-label="Chats y canales" title="Chats y canales">
+          <span class="v2-dock-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a8 8 0 0 1-8 8H9l-6 3V11a9 9 0 0 1 18 0zM7 10h10M7 14h6"/></svg>
+          </span>
+          <span class="v2-dock-label">Chats</span>
+          <span class="v2-dock-badge" id="v2-dock-unread" hidden>2</span>
+          <span class="v2-dock-dot" aria-hidden="true"></span>
+        </button>
+
+        <button type="button" class="v2-dock-btn v2-desktop-only" data-v2-tab="send" aria-label="Enlaces y QR" title="Compartir enlace o archivo">
+          <span class="v2-dock-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>
+          </span>
+          <span class="v2-dock-label">Compartir</span>
+          <span class="v2-dock-dot" aria-hidden="true"></span>
+        </button>
+
+        <button type="button" class="v2-dock-btn" data-v2-tab="nearby" aria-label="Contactos" title="Contactos">
+          <span class="v2-dock-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </span>
+          <span class="v2-dock-label">Contactos</span>
+          <span class="v2-dock-badge" id="v2-dock-invites" hidden>0</span>
+          <span class="v2-dock-dot" aria-hidden="true"></span>
+        </button>
+
+        <button type="button" class="v2-dock-btn v2-desktop-only" data-v2-tab="overview" aria-label="Actividad y resumen" title="Actividad y resumen">
+          <span class="v2-dock-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+          </span>
+          <span class="v2-dock-label">Actividad</span>
+          <span class="v2-dock-dot" aria-hidden="true"></span>
+        </button>
+
+        <button type="button" class="v2-dock-btn v2-mobile-only" data-v2-tab="notifications" aria-label="Notificaciones" title="Notificaciones">
+          <span class="v2-dock-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          </span>
+          <span class="v2-dock-label">Notificaciones</span>
+          <span class="v2-dock-badge" id="v2-dock-notif" hidden>0</span>
+          <span class="v2-dock-dot" aria-hidden="true"></span>
+        </button>
+
+        <button type="button" class="v2-dock-btn v2-mobile-only" data-v2-tab="settings" aria-label="Ajustes" title="Ajustes">
+          <span class="v2-dock-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--v2-surface-solid)"/><circle cx="15" cy="17" r="3" fill="var(--v2-surface-solid)"/></svg>
+          </span>
+          <span class="v2-dock-label">Ajustes</span>
+          <span class="v2-dock-dot" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <div class="v2-dock-footer">
+        <a class="v2-dock-btn" href="/landing/#descargar" target="_blank" rel="noopener noreferrer" aria-label="Descargar app nativa" title="Descargar Vía (Mac / Windows / Android)">
+          <span class="v2-dock-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+          </span>
+        </a>
+        <button type="button" class="v2-dock-btn" data-v2-action="open-security" aria-label="Privacidad y cifrado" title="Seguridad y bóveda">
+          <span class="v2-dock-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          </span>
+        </button>
+        <button type="button" class="v2-dock-btn" data-v2-tab="settings" aria-label="Ajustes" title="Ajustes">
+          <span class="v2-dock-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--v2-surface-solid)"/><circle cx="15" cy="17" r="3" fill="var(--v2-surface-solid)"/></svg>
+          </span>
+          <span class="v2-dock-dot" aria-hidden="true"></span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Main Shell Column -->
+    <div class="v2-shell">
+      <!-- Top Floating Header (optically centered Vía logo, zero clutter) -->
+      <header class="v2-topbar">
+        <div class="v2-topbar-left">
+          <button type="button" class="v2-brand-mark" data-v2-tab="overview" title="Inicio / Actividad" aria-label="Vía">
+            <svg viewBox="14 18 72 64" width="20" height="18" aria-hidden="true"><g fill="currentColor" stroke="none"><path d="M43 20H34c-11 0-18 7-18 18v24c0 11 7 18 18 18h9V65h-8c-3 0-4-2-4-5V40c0-3 1-5 4-5h8V20ZM57 20h9c11 0 18 7 18 18v24c0 11-7 18-18 18h-9V65h8c3 0 4-2 4-5V40c0-3-1-5-4-5h-8V20Z"/><rect x="33" y="43.5" width="34" height="13" rx="6.5" transform="rotate(-38 50 50)"/></g></svg>
+          </button>
+          <nav class="v2-breadcrumb" aria-label="Ubicación actual">
+            <span class="v2-crumb-root">Vía</span>
+            <span class="v2-crumb-sep" aria-hidden="true">/</span>
+            <span class="v2-crumb-current" id="v2-crumb-current">Chats y canales</span>
+          </nav>
+        </div>
+
+        <div class="v2-topbar-right">
+          <button type="button" class="v2-cmd-trigger" id="v2-cmd-trigger" data-v2-action="open-command" aria-label="Buscar personas o mensajes">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span class="v2-cmd-placeholder">Buscar personas, enlaces…</span>
+            <kbd class="v2-kbd">⌘K</kbd>
+          </button>
+
+          <button type="button" class="v2-icon-pill v2-bell-btn v2-desktop-only" id="v2-bell-anchor" popovertarget="v2-notif-popover" aria-label="Notificaciones pendientes" title="Pendientes">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span class="v2-bell-count" id="v2-bell-count">2</span>
+          </button>
+
+          <button type="button" class="v2-avatar-pill" id="v2-user-anchor" popovertarget="v2-user-popover" aria-label="Cuenta y preferencias">
+            <span class="v2-avatar-circle" id="v2-rail-avatar">F</span>
+            <span class="v2-presence-dot" aria-hidden="true"></span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Dynamic Main Canvas -->
+      <main class="v2-main" id="v2-main" aria-live="polite"></main>
+    </div>
+  </div>
+
+  <!-- Notifications Stack Popover -->
+  <div id="v2-notif-popover" class="v2-popover v2-notif-popover" popover="auto">
+    <div class="v2-notif-head">
+      <strong>Pendientes recientes</strong>
+      <button type="button" class="v2-link-btn" data-v2-action="mark-all-read">Marcar leídos</button>
+    </div>
+    <div class="v2-notif-stack" id="v2-notif-stack"></div>
+  </div>
+
+  <!-- User Profile & Appearance Popover -->
+  <div id="v2-user-popover" class="v2-popover" popover="auto">
+    <div class="v2-popover-head">
+      <button type="button" class="v2-avatar v2-avatar-md v2-avatar-editable" id="v2-pop-avatar" data-v2-action="edit-user-avatar" title="Cambiar foto de perfil" aria-label="Cambiar foto de perfil">A</button>
+      <div class="v2-popover-meta">
+        <strong id="v2-pop-name">Ana</strong>
+        <small id="v2-pop-handle">@ana · Conectado</small>
+      </div>
+    </div>
+
+    <div class="v2-popover-section">
+      <span class="v2-section-label">Apariencia</span>
+      <div class="v2-segmented" role="group" aria-label="Tema visual">
+        <button type="button" class="v2-seg-btn is-active" data-v2-theme="auto">Auto</button>
+        <button type="button" class="v2-seg-btn" data-v2-theme="light">Claro</button>
+        <button type="button" class="v2-seg-btn" data-v2-theme="dark">Oscuro</button>
+      </div>
+    </div>
+
+    <div class="v2-popover-actions">
+      <button type="button" class="v2-menu-item" data-v2-action="open-invite">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3m4 0v4h-4m-3 0h1"/></svg>
+        <span>Mi QR · para que te agreguen</span>
+      </button>
+      <button type="button" class="v2-menu-item" data-v2-action="invite-friends">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+        <span>Invitar amigos (Agenda / Link)</span>
+      </button>
+      <button type="button" class="v2-menu-item" data-v2-tab="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+        <span>Ajustes</span>
+      </button>
+      <button type="button" class="v2-menu-item" data-v2-action="toggle-demo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+        <span id="v2-demo-label">Probar vista previa demo</span>
+      </button>
+      <button type="button" class="v2-menu-item" data-v2-action="switch-account">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        <span>Cerrar sesión o cambiar de cuenta</span>
+      </button>
+      <a class="v2-menu-item" href="/?classic=1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+        <span>Volver a Vía clásica</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- Quick Command / Search Dialog -->
+  <dialog id="v2-command-dialog" class="v2-dialog v2-dialog-cmd" closedby="any" aria-labelledby="v2-cmd-title">
+    <div class="v2-cmd-box">
+      <div class="v2-cmd-input-row">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <h2 id="v2-cmd-title" class="v2-sr-only">Búsqueda rápida</h2>
+        <input type="search" id="v2-cmd-input" class="v2-cmd-input" placeholder="Ir a conversación, persona o acción…" autocomplete="off">
+        <button type="button" class="v2-btn-icon" data-v2-close-dialog="v2-command-dialog" aria-label="Cerrar búsqueda">✕</button>
+      </div>
+      <div class="v2-cmd-results" id="v2-cmd-results"></div>
+    </div>
+  </dialog>
+
+  <!-- Invite / QR Inspector Drawer (Right side on desktop, bottom sheet on mobile) -->
+  <dialog id="v2-invite-dialog" class="v2-dialog v2-inspector-dialog v2-invite-dialog" closedby="any" aria-labelledby="v2-invite-title">
+    <div class="v2-dialog-head v2-reader-head">
+      <div>
+        <h2 id="v2-invite-title">Conectar</h2>
+        <p class="v2-dialog-sub">Escaneá un QR o compartí el tuyo.</p>
+      </div>
+      <div class="v2-reader-head-tools">
+        <button type="button" class="v2-btn-icon" data-v2-toggle-fs="v2-invite-dialog" title="Maximizar / Restaurar" aria-label="Maximizar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+        <button type="button" class="v2-btn-icon" data-v2-close-dialog="v2-invite-dialog" aria-label="Cerrar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+      </div>
+    </div>
+    <div class="v2-dialog-body v2-invite-body" id="v2-invite-body"></div>
+  </dialog>
+
+  <!-- Live QR Scanner Dialog (Rear camera BarcodeDetector + manual paste fallback) -->
+  <dialog id="v2-qr-scanner-dialog" class="v2-dialog v2-camera-dialog" closedby="any" aria-labelledby="v2-qr-scan-title">
+    <div class="v2-dialog-head v2-reader-head">
+      <div>
+        <h2 id="v2-qr-scan-title">Escanear QR</h2>
+        <p class="v2-dialog-sub" id="v2-qr-scan-status">Apuntá al código QR de Vía.</p>
+      </div>
+      <button type="button" class="v2-btn-icon" data-v2-close-dialog="v2-qr-scanner-dialog" aria-label="Cerrar escáner"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    </div>
+    <div class="v2-camera-stage v2-qr-scan-stage">
+      <video id="v2-qr-scan-video" autoplay playsinline muted></video>
+      <div class="v2-qr-reticle" aria-hidden="true"><span></span></div>
+      <div class="v2-qr-scan-fallback">
+        <input type="text" id="v2-qr-manual-input" class="v2-ch-input" placeholder="O pegá un enlace via:// o @usuario" autocomplete="off">
+        <button type="button" class="v2-btn v2-btn-accent v2-btn-sm" id="v2-qr-manual-go">Conectar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- New Channel Dialog (replaces native browser prompt with styled Vía modal) -->
+  <dialog id="v2-new-channel-dialog" class="v2-dialog v2-new-channel-dialog" closedby="any" aria-labelledby="v2-new-ch-title">
+    <div class="v2-dialog-head">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div class="v2-avatar" id="v2-new-ch-avatar" style="width:42px;height:42px;font-size:16px;">#</div>
+        <div>
+          <h2 id="v2-new-ch-title">Nuevo canal</h2>
+          <p class="v2-dialog-sub">Espacio cifrado de punta a punta para notas, archivos o grupos.</p>
+        </div>
+      </div>
+      <button type="button" class="v2-btn-icon" data-v2-close-dialog="v2-new-channel-dialog" aria-label="Cerrar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    </div>
+    <form id="v2-new-channel-form" class="v2-dialog-body v2-new-ch-form">
+      <label class="v2-new-ch-field">
+        <span>Nombre del canal</span>
+        <input type="text" id="v2-new-ch-name" name="name" maxlength="60" placeholder="Ej. Proyecto Aurora, Notas rápidas…" autocomplete="off" required>
+      </label>
+      <label class="v2-new-ch-field">
+        <span>Descripción <small>(opcional)</small></span>
+        <input type="text" id="v2-new-ch-desc" name="description" maxlength="160" placeholder="¿Para qué vas a usar este espacio?" autocomplete="off">
+      </label>
+      <div class="v2-new-ch-field">
+        <span>Privacidad</span>
+        <div class="v2-segmented" role="radiogroup" aria-label="Privacidad del canal">
+          <button type="button" class="v2-seg-btn is-active" data-v2-new-ch-vis="private">Privado E2EE</button>
+          <button type="button" class="v2-seg-btn" data-v2-new-ch-vis="public">Público con enlace</button>
+        </div>
+      </div>
+      <div class="v2-new-ch-field">
+        <div class="v2-new-ch-members-head">
+          <span>Suscriptores iniciales <small>(mínimo 1)</small></span>
+          <button type="button" class="v2-new-ch-invite-link" data-v2-new-ch-invite>+ Invitar por QR / enlace</button>
+        </div>
+        <div class="v2-new-ch-members-list" id="v2-new-ch-members" role="group" aria-label="Suscriptores iniciales del canal"></div>
+      </div>
+      <div class="v2-new-ch-actions">
+        <button type="button" class="v2-btn v2-btn-glass" data-v2-close-dialog="v2-new-channel-dialog">Cancelar</button>
+        <button type="submit" class="v2-btn v2-btn-accent" id="v2-new-ch-submit">Crear canal</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Security / Privacy Inspector Drawer -->
+  <dialog id="v2-security-dialog" class="v2-dialog v2-inspector-dialog" closedby="any" aria-labelledby="v2-security-title">
+    <div class="v2-dialog-head">
+      <div>
+        <h2 id="v2-security-title">Privacidad verificada</h2>
+        <p class="v2-dialog-sub">Todo se cifra en tu dispositivo antes de salir.</p>
+      </div>
+      <button type="button" class="v2-btn-icon" data-v2-close-dialog="v2-security-dialog" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="v2-dialog-body" id="v2-security-body"></div>
+  </dialog>
+
+  <!-- Chat / Channel Options Inspector Drawer (Right side on desktop, bottom sheet on mobile) -->
+  <dialog id="v2-chat-options-dialog" class="v2-dialog v2-inspector-dialog" closedby="any" aria-labelledby="v2-chat-opts-title">
+    <div class="v2-dialog-head">
+      <div>
+        <h2 id="v2-chat-opts-title">Opciones de conversación</h2>
+        <p class="v2-dialog-sub" id="v2-chat-opts-sub"></p>
+      </div>
+      <div class="v2-reader-head-tools">
+        <button type="button" class="v2-btn-icon" data-v2-toggle-fs="v2-chat-options-dialog" title="Maximizar / Restaurar" aria-label="Maximizar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+        <button type="button" class="v2-btn-icon" data-v2-close-dialog="v2-chat-options-dialog" aria-label="Cerrar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+      </div>
+    </div>
+    <div class="v2-dialog-body" id="v2-chat-opts-body"></div>
+  </dialog>
+
+  <!-- Shared Content Gallery Dialog (Full V1 feature parity + V2 style & content-visibility speed) -->
+  <dialog id="v2-gallery-dialog" class="v2-dialog v2-dialog-wide v2-gallery-dialog is-fullscreen" closedby="any" aria-labelledby="v2-gallery-title">
+    <div class="v2-dialog-head v2-reader-head">
+      <div class="v2-reader-head-meta">
+        <h2 id="v2-gallery-title">Contenido compartido</h2>
+        <span class="v2-ql-head-count" id="v2-gallery-subtitle"></span>
+      </div>
+      <div class="v2-reader-head-tools">
+        <button type="button" class="v2-btn-icon" data-v2-toggle-fs="v2-gallery-dialog" title="Maximizar / Restaurar" aria-label="Maximizar o restaurar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+        <button type="button" class="v2-btn-icon" data-v2-close-dialog="v2-gallery-dialog" aria-label="Cerrar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+      </div>
+    </div>
+    <div class="v2-dialog-body v2-gallery-body" id="v2-gallery-body"></div>
+  </dialog>
+
+  <!-- Reader Dialog (Clean topbar; Fit/Auto/100% lives as media stage overlay; swipeable details sheet on mobile) -->
+  <dialog id="v2-reader-dialog" class="v2-dialog v2-dialog-wide" closedby="any" aria-labelledby="v2-reader-title">
+    <div class="v2-dialog-head v2-reader-head">
+      <div class="v2-reader-head-meta">
+        <div class="v2-ql-head-nav" role="group" aria-label="Navegación entre mensajes">
+          <button type="button" class="v2-ql-nav-btn" data-v2-ql-msg="-1" aria-label="Mensaje anterior"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 6-6 6 6 6"/></svg></button>
+          <span class="v2-ql-head-count" id="v2-reader-site">1 / 4</span>
+          <button type="button" class="v2-ql-nav-btn" data-v2-ql-msg="1" aria-label="Mensaje siguiente"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 6 6 6-6 6"/></svg></button>
+        </div>
+        <div class="v2-ql-hist-slot" id="v2-ql-hist-slot"></div>
+        <h2 id="v2-reader-title">Vista previa</h2>
+      </div>
+      <div class="v2-reader-head-tools">
+        <button type="button" class="v2-btn-icon v2-ql-details-toggle" data-v2-ql-tool="details" title="Texto y detalles" aria-label="Mostrar texto y detalles" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="15" y1="3" x2="15" y2="21"/></svg></button>
+        <button type="button" class="v2-btn-icon" data-v2-ql-tool="download" title="Descargar" aria-label="Descargar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></button>
+        <button type="button" class="v2-btn-icon" data-v2-ql-tool="copy" title="Copiar enlace" aria-label="Copiar enlace"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM4 16H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v2"/></svg></button>
+        <button type="button" class="v2-btn-icon v2-desktop-only" data-v2-ql-tool="fullscreen" title="Alternar pantalla completa" aria-label="Pantalla completa"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+        <button type="button" class="v2-btn-icon" data-v2-close-dialog="v2-reader-dialog" aria-label="Cerrar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+      </div>
+    </div>
+    <div class="v2-dialog-body" id="v2-reader-body"></div>
+  </dialog>
+  <!-- Live Camera Capture Dialog (Full-window HUD + SD/HD compression) -->
+  <dialog id="v2-camera-dialog" class="v2-dialog v2-camera-dialog is-fullscreen" closedby="any" aria-labelledby="v2-camera-title">
+    <div class="v2-dialog-head v2-reader-head v2-cam-head">
+      <div class="v2-reader-head-meta">
+        <h2 id="v2-camera-title">Cámara</h2>
+        <span class="v2-ql-head-count" id="v2-camera-status">HD</span>
+      </div>
+      <div class="v2-reader-head-tools">
+        <div class="v2-fit-pill" role="group" aria-label="Calidad de video">
+          <button type="button" class="v2-fit-btn" data-v2-cam-q="480p">SD</button>
+          <button type="button" class="v2-fit-btn is-active" data-v2-cam-q="720p">HD</button>
+        </div>
+        <button type="button" class="v2-btn-icon" data-v2-toggle-fs="v2-camera-dialog" title="Maximizar / Restaurar" aria-label="Maximizar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+        <button type="button" class="v2-btn-icon" data-v2-close-dialog="v2-camera-dialog" aria-label="Cerrar cámara"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+      </div>
+    </div>
+    <div class="v2-camera-stage">
+      <video id="v2-camera-video" autoplay playsinline muted></video>
+      <div class="v2-cam-rec-pill" id="v2-cam-rec-pill" hidden><span class="v2-voice-dot"></span><span id="v2-cam-rec-time">0:00</span></div>
+      <div class="v2-camera-dock">
+        <div class="v2-segmented v2-cam-mode-switch" role="tablist" aria-label="Modo de cámara">
+          <button type="button" class="v2-seg-btn is-active" data-v2-cam-mode="photo">Foto</button>
+          <button type="button" class="v2-seg-btn" data-v2-cam-mode="video">Video</button>
+        </div>
+        <div class="v2-camera-controls">
+          <button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-cam="file">Galería</button>
+          <button type="button" class="v2-cam-shutter" id="v2-cam-shutter" data-v2-cam="shutter" title="Sacar foto" aria-label="Disparador"></button>
+          <span class="v2-cam-hint" id="v2-cam-hint">Tocá para foto</span>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Incoming Call Ringing Surface (Desktop floating banner; Mobile fullscreen matching canonical .v2-call-stage & .v2-call-bar) -->
+  <div class="v2-incoming-call" id="v2-incoming-call" role="alertdialog" aria-labelledby="v2-inc-peer" hidden>
+    <div class="v2-inc-video-stage" id="v2-inc-video-stage" hidden>
+      <video id="v2-inc-preview-video" autoplay playsinline muted></video>
+      <div class="v2-inc-scrim" aria-hidden="true"></div>
+    </div>
+    <div class="v2-inc-top">
+      <span class="v2-call-e2ee-pill"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Cifrado E2EE · P2P</span></span>
+      <span class="v2-call-timer-pill"><span class="v2-call-live-dot" aria-hidden="true"></span><span>Entrante…</span></span>
+    </div>
+    <div class="v2-inc-left">
+      <div class="v2-inc-ava-wrap">
+        <div class="v2-avatar v2-inc-ava" id="v2-inc-ava">T</div>
+      </div>
+      <div class="v2-inc-copy">
+        <div class="v2-inc-name-row">
+          <strong id="v2-inc-peer">Teléfono</strong>
+          <span class="v2-unscheduled-badge" id="v2-inc-unscheduled" hidden>No agendado</span>
+        </div>
+        <small id="v2-inc-sub">Llamada entrante · Cifrado E2EE</small>
+      </div>
+    </div>
+    <div class="v2-inc-qr-wrap">
+      <button type="button" class="v2-inc-msg-trigger" id="v2-inc-msg-trigger" data-v2-call="quick-reply-toggle" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        <span>Responder con mensaje</span>
+      </button>
+      <div class="v2-inc-qr-sheet" id="v2-inc-qr-sheet" hidden>
+        <div class="v2-inc-qr-chips">
+          <button type="button" class="v2-inc-qr-chip" data-v2-call-reply="Ahora no puedo hablar, ¿me escribís?">Ahora no puedo hablar, ¿me escribís?</button>
+          <button type="button" class="v2-inc-qr-chip" data-v2-call-reply="Te llamo en 5 minutos">Te llamo en 5 minutos</button>
+          <button type="button" class="v2-inc-qr-chip" data-v2-call-reply="Estoy en una reunión">Estoy en una reunión</button>
+          <button type="button" class="v2-inc-qr-chip" data-v2-call-reply="Ya te llamo de vuelta">Ya te llamo de vuelta</button>
+        </div>
+        <div class="v2-inc-qr-custom">
+          <input type="text" id="v2-inc-custom-reply" class="v2-ch-input" placeholder="Escribí una respuesta rápida…" autocomplete="off">
+          <button type="button" class="v2-btn v2-btn-accent v2-btn-sm" data-v2-call="send-custom-reply">Enviar</button>
+        </div>
+        <button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-call="reply-with-audio" style="width:100%;justify-content:center;">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>
+          <span>Responder con audio rápido</span>
+        </button>
+      </div>
+    </div>
+    <div class="v2-inc-actions" role="group" aria-label="Responder llamada">
+      <div class="v2-inc-ctrl">
+        <button type="button" class="v2-inc-btn is-reject" data-v2-call="reject-incoming" title="Rechazar llamada" aria-label="Rechazar llamada">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg>
+        </button>
+        <span class="v2-inc-lbl">Rechazar</span>
+      </div>
+      <div class="v2-inc-ctrl">
+        <button type="button" class="v2-inc-btn is-accept" data-v2-call="accept-incoming" title="Atender llamada" aria-label="Atender llamada">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span class="v2-inc-inline-lbl">Atender</span>
+        </button>
+        <span class="v2-inc-lbl">Atender</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Minimized Active-Call Return Banner (stays visible across all tabs while a call is running) -->
+  <div class="v2-call-mini-bar" id="v2-call-mini-bar" hidden>
+    <button type="button" class="v2-call-mini-main" data-v2-call="restore">
+      <span class="v2-call-live-dot" aria-hidden="true"></span>
+      <strong id="v2-call-mini-peer">Teléfono</strong>
+      <span class="v2-call-mini-sep">·</span>
+      <span id="v2-call-mini-timer">00:00</span>
+      <span class="v2-call-mini-cta">Volver</span>
+    </button>
+    <button type="button" class="v2-call-mini-hangup" data-v2-call="hangup" title="Colgar llamada" aria-label="Colgar llamada"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+  </div>
+
+  <!-- WebRTC P2P E2EE Voice & Video Call Dialog (Fullscreen by default, non-modal half-size & minimize supported) -->
+  <dialog id="v2-call-dialog" class="v2-dialog v2-call-dialog is-fullscreen" aria-labelledby="v2-call-peer-name">
+    <div class="v2-call-stage" id="v2-call-stage">
+      <video id="v2-call-remote-video" autoplay playsinline hidden></video>
+      <audio id="v2-call-remote-audio" autoplay playsinline></audio>
+      <div class="v2-call-pip" id="v2-call-pip" title="Arrastrá para mover · Tocá para cambiar vista · Doble toque para invertir cámara" hidden>
+        <video id="v2-call-local-video" autoplay playsinline muted></video>
+        <div class="v2-pip-resize" id="v2-pip-resize" title="Arrastrá para cambiar tamaño" aria-label="Cambiar tamaño de miniatura"></div>
+      </div>
+      <div class="v2-call-top">
+        <span class="v2-call-e2ee-pill"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Cifrado E2EE · P2P</span></span>
+        <div class="v2-call-top-right">
+          <span class="v2-call-timer-pill" id="v2-call-timer"><span class="v2-call-live-dot" aria-hidden="true"></span><span id="v2-call-timer-text">Sonando…</span></span>
+          <button type="button" class="v2-btn-icon v2-call-fs-btn" data-v2-toggle-fs="v2-call-dialog" title="Pantalla completa / Media pantalla" aria-label="Alternar tamaño"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+          <button type="button" class="v2-btn-icon v2-call-fs-btn" data-v2-call="float-web" title="Ventana flotante (queda visible sobre otras pestañas y apps)" aria-label="Ventana flotante" hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="5" rx="1" fill="currentColor"/></svg></button>
+          <button type="button" class="v2-btn-icon v2-call-fs-btn" data-v2-call="minimize" title="Minimizar llamada (seguir chateando)" aria-label="Minimizar llamada"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+        </div>
+      </div>
+      <div class="v2-call-center" id="v2-call-center">
+        <div class="v2-call-avatar-wrap">
+          <div class="v2-call-avatar" id="v2-call-avatar">T</div>
+        </div>
+        <h2 id="v2-call-peer-name">Teléfono</h2>
+        <span class="v2-unscheduled-badge" id="v2-call-unscheduled" hidden>No agendado</span>
+        <p id="v2-call-state">Llamando…</p>
+      </div>
+      <div class="v2-call-bottom">
+        <div class="v2-call-bar" role="group" aria-label="Controles de llamada">
+          <div class="v2-call-ctrl">
+            <button type="button" class="v2-call-btn" id="v2-call-mute-btn" data-v2-call="mute" title="Silenciar micrófono" aria-label="Silenciar micrófono"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg></button>
+            <span class="v2-call-lbl" id="v2-call-mute-lbl">Mic</span>
+          </div>
+          <div class="v2-call-ctrl">
+            <button type="button" class="v2-call-btn" id="v2-call-cam-btn" data-v2-call="video" title="Activar o desactivar cámara" aria-label="Cámara"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="3"/></svg></button>
+            <span class="v2-call-lbl" id="v2-call-cam-lbl">Video</span>
+          </div>
+          <div class="v2-call-ctrl">
+            <button type="button" class="v2-call-btn" id="v2-call-screen-btn" data-v2-call="screen" title="Compartir escritorio o ventana" aria-label="Compartir pantalla"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13.5" rx="2.5"/><path d="M8.5 21h7M12 14V8.5m0 0-2.6 2.6M12 8.5l2.6 2.6"/></svg></button>
+            <span class="v2-call-lbl" id="v2-call-screen-lbl">Pantalla</span>
+          </div>
+          <div class="v2-call-ctrl">
+            <button type="button" class="v2-call-btn is-hangup" data-v2-call="hangup" title="Colgar llamada" aria-label="Colgar"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg></button>
+            <span class="v2-call-lbl">Colgar</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="v2-dialog v2-dialog-sm" id="v2-onboarding-dialog" aria-labelledby="v2-ob-title">
+    <div class="v2-dialog-head">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span style="width:32px;height:32px;border-radius:10px;background:var(--v2-accent);color:var(--v2-accent-ink,#0a0f05);display:grid;place-items:center;font-weight:900;font-size:15px;">V</span>
+        <div>
+          <h2 id="v2-ob-title">Bienvenido a Vía</h2>
+          <p class="v2-dialog-sub">Privado desde el primer segundo · Sin nube ni teléfono.</p>
+        </div>
+      </div>
+    </div>
+    <div class="v2-dialog-body" id="v2-ob-body"></div>
+  </dialog>
+
+  <dialog class="v2-dialog v2-dialog-sm" id="v2-account-switch-dialog" aria-labelledby="v2-acc-sw-title">
+    <div class="v2-dialog-head">
+      <div>
+        <h2 id="v2-acc-sw-title">Cuenta y sesión</h2>
+        <p class="v2-dialog-sub" id="v2-acc-sw-sub">Cambiá de @nick, vinculá con QR o cerrá sesión en este dispositivo.</p>
+      </div>
+      <button type="button" class="v2-icon-btn" data-v2-close-dialog="v2-account-switch-dialog" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="v2-dialog-body" id="v2-acc-sw-body"></div>
+  </dialog>
+
+  <!-- Desktop Screen / Window Share Picker Dialog (Mac & Windows) -->
+  <dialog id="v2-screen-picker-dialog" class="v2-dialog v2-screen-picker-dialog" closedby="any" aria-labelledby="v2-screen-picker-title">
+    <div class="v2-dialog-head v2-reader-head">
+      <div>
+        <h2 id="v2-screen-picker-title">Elegí qué compartir</h2>
+        <p class="v2-dialog-sub">Seleccioná una pantalla completa o una ventana.</p>
+      </div>
+      <button type="button" class="v2-btn-icon" data-v2-close-dialog="v2-screen-picker-dialog" aria-label="Cerrar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    </div>
+    <div class="v2-dialog-body" id="v2-screen-picker-body"></div>
+  </dialog>
+
+  <dialog class="v2-dialog v2-dialog-sm" id="v2-2fa-dialog" closedby="any" aria-labelledby="v2-2fa-title">
+    <div class="v2-dialog-head">
+      <div>
+        <h2 id="v2-2fa-title">Segundo factor requerido</h2>
+        <p class="v2-dialog-sub" id="v2-2fa-sub">Protegé operaciones sensibles en este equipo.</p>
+      </div>
+      <button type="button" class="v2-btn-icon" data-v2-close-dialog="v2-2fa-dialog" aria-label="Cerrar"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    </div>
+    <div class="v2-dialog-body" id="v2-2fa-body"></div>
+  </dialog>
+
+  <input type="file" id="v2-quick-attach-input" multiple hidden>
+  <input type="file" id="v2-camera-input" accept="image/*,video/*" capture="environment" hidden>
+
+  <div class="v2-save-contact-prompt" id="v2-save-contact-prompt" role="region" aria-labelledby="v2-save-contact-title" hidden>
+    <div class="v2-save-contact-left">
+      <div class="v2-avatar v2-save-contact-ava" id="v2-save-contact-ava">M</div>
+      <div class="v2-save-contact-copy">
+        <strong id="v2-save-contact-title">¿Agendar contacto?</strong>
+        <small>Atendiste una llamada de un equipo no agendado.</small>
+      </div>
+    </div>
+    <div class="v2-save-contact-actions">
+      <button type="button" class="v2-btn v2-btn-ghost v2-btn-sm" data-v2-action="dismiss-save-contact">Ahora no</button>
+      <button type="button" class="v2-btn v2-btn-accent v2-btn-sm" data-v2-action="save-unscheduled-contact">Agendar</button>
+    </div>
+  </div>
+
+  <div class="v2-toast" id="v2-toast" popover="manual" role="status" aria-live="polite" hidden></div>
+
+  <script src="/v2/stickers.js" defer></script>
+  <script src="/v2/modules/web-key.js" defer></script>
+  <script src="/v2/modules/web-account.js" defer></script>
+  <script src="/v2/modules/browser-core.js" defer></script>
+  <script src="/v2/modules/core-api.js" defer></script>
+  <script src="/v2/modules/agents-ui.js" defer></script>
+  <script src="/v2/modules/rooms-ui.js" defer></script>
+  <script src="/v2/v2.js" defer></script>
+</body>
+</html>

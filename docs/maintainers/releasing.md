@@ -1,0 +1,229 @@
+# Releasing
+
+How a Vía release is cut, what the release workflow produces, and how to turn on code signing and notarization for
+the desktop builds. Desktop packaging uses `electron-builder`, configured in `package.json` (`build`).
+
+## 1. Prepare
+
+1. Bump `version` in `package.json` and refresh the lockfile with `npm install --package-lock-only`, so `npm ci` keeps
+   working in CI and in the release workflow.
+2. Set the same version as `versionName` in `android/app/build.gradle` (and raise `versionCode`) and as
+   `VIA_APP_VERSION` in `renderer/v2/v2.js`, which the settings screen shows. `test/app-version.test.js` fails while
+   they differ.
+3. Add a `## [x.y.z] - YYYY-MM-DD` section to [CHANGELOG.md](../../CHANGELOG.md). The release workflow copies that
+   section into the release notes; without it, it falls back to the last 25 commit subjects.
+4. Make sure `npm test` and `npm run test:java` pass.
+
+## 2. Tag
+
+Pushing a tag `vX.Y.Z` (or running the workflow by hand with a tag) starts
+[`.github/workflows/release.yml`](../../.github/workflows/release.yml). It first checks that the tag is a semantic
+version and that the tag, without the `v` and without a pre-release suffix, equals `version` in the tagged
+`package.json`: `v2.0.0` and `v2.0.0-rc.1` both need `2.0.0`. Otherwise it stops before building anything.
+
+A tag with a pre-release suffix (`v2.0.0-rc.1`) is published as a pre-release. It never becomes the latest release,
+which is what `install.sh` and the Android app's update fallback read. Its notes come from a `## [2.0.0-rc.1]`
+section if there is one, otherwise from `## [2.0.0]`. Its installers carry the plain version (`Via-2.0.0-…`), the one
+in `package.json`.
+
+| Job | Runner | Output |
+| --- | --- | --- |
+| Release notes | Ubuntu | The CHANGELOG section for the version |
+| macOS | `macos-latest` (Apple Silicon) | `Via-<ver>-mac-arm64.dmg` and `.zip` |
+| Windows | `windows-latest` | `Via-<ver>-win-x64.exe` (NSIS) and `.zip` |
+| Linux | `ubuntu-latest` | `Via-<ver>-linux-amd64.deb` and `Via-<ver>-linux-x64.tar.gz` |
+
+The desktop jobs download the matching `cloudflared` binary before packaging. The publish job writes a `SHA256SUMS`
+for all the files plus a `.sha256` per file, and creates (or updates) the GitHub release with them. When it updates an
+existing release, it keeps the `SHA256SUMS` lines of files it did not build, such as the Android ones.
+
+The Android APK is not built by the workflow: it is signed on the maintainer's computer and added to the release
+afterwards (section 4).
+
+Things the workflow does **not** do today:
+
+- It builds macOS for Apple Silicon only; there is no Intel or universal build.
+- It does not sign or notarize the desktop builds (see below).
+- It does not build or sign the Android APK (section 4).
+- It does not change version numbers in the repository (section 1).
+- It does not deploy the website (section 5).
+
+## 3. Code signing and notarization (macOS and Windows)
+
+Without signing, macOS Gatekeeper and Windows SmartScreen warn users that the app is from an unknown developer. In
+local builds without certificates, `package.json` keeps `"identity": null` in `build.mac` and `"signExecutable": false`
+in `build.win`.
+
+### Files
+
+| File | Purpose |
+| --- | --- |
+| `build/entitlements.mac.plist` | Hardened Runtime entitlements for Electron, V8's JIT, networking and the camera. |
+| `scripts/notarize-mac.mjs` | `afterSign` hook that notarizes with `xcrun notarytool` when the Apple variables are set, and skips otherwise. |
+| `scripts/verify-release-signing.mjs` | Checks the entitlements file, the signing variables and the `codesign` status of a built app. |
+
+### macOS entitlements
+
+Apple requires the Hardened Runtime to notarize an `.app` or `.dmg`. `build/entitlements.mac.plist` declares:
+
+- `com.apple.security.cs.allow-jit`: V8 JIT.
+- `com.apple.security.cs.allow-unsigned-executable-memory`: executable memory used by Electron's renderers.
+- `com.apple.security.cs.allow-dyld-environment-variables`: dynamic loading for helper binaries such as `cloudflared`.
+- `com.apple.security.network.client`: outgoing HTTPS/WSS (relay, STUN, WebRTC).
+- `com.apple.security.network.server`: listening on the local network (discovery and the TLS server between devices).
+- `com.apple.security.device.camera`: QR scanning, photos, video notes and video calls.
+- `com.apple.security.device.audio-input`: the microphone, for voice notes, video notes and calls.
+
+### Environment variables
+
+macOS (Developer ID Application certificate and Apple notary service), before `npm run dist:mac`:
+
+```bash
+export CSC_LINK="file:///secure/path/DeveloperID_Application.p12"   # or the .p12 in base64
+export CSC_KEY_PASSWORD="…"
+export APPLE_ID="you@example.com"
+export APPLE_APP_SPECIFIC_PASSWORD="xxxx-xxxx-xxxx-xxxx"
+export APPLE_TEAM_ID="ABCDE12345"
+```
+
+Windows (Authenticode certificate), before `npx electron-builder --win nsis zip --x64` (what the release workflow
+runs):
+
+```bash
+export WIN_CSC_LINK="file:///secure/path/Authenticode.pfx"          # or the .pfx in base64
+export WIN_CSC_KEY_PASSWORD="…"
+```
+
+In CI, store these as repository secrets.
+
+### `package.json` changes
+
+In `build.mac`, replace `"identity": null` with the Hardened Runtime settings (keep the existing `extendInfo`):
+
+```json
+"mac": {
+  "category": "public.app-category.productivity",
+  "icon": "assets/via.icns",
+  "hardenedRuntime": true,
+  "gatekeeperAssess": false,
+  "entitlements": "build/entitlements.mac.plist",
+  "entitlementsInherit": "build/entitlements.mac.plist",
+  "notarize": true
+}
+```
+
+In `build.win`, enable signing:
+
+```json
+"win": {
+  "target": ["nsis", "zip"],
+  "signAndEditExecutable": true,
+  "signExecutable": true,
+  "icon": "assets/via.ico"
+}
+```
+
+### Verify
+
+Local inspection (never fails for missing certificates):
+
+```bash
+node scripts/verify-release-signing.mjs
+```
+
+It checks that `build/entitlements.mac.plist` exists, is valid XML (`plutil -lint` on macOS) and has the required
+keys; reports which macOS and Windows signing variables are set; and, if a built app is present, runs
+`codesign -dv --verbose=4` and reports whether the signature is ad hoc or Developer ID, with its authority and team
+identifier. The script currently looks for the app at a fixed release folder; point it at your build if needed.
+
+Strict mode for CI (exits with `1` if a certificate variable is missing or the entitlements are invalid, so unsigned
+binaries are not published by mistake):
+
+```bash
+node scripts/verify-release-signing.mjs --strict
+```
+
+Manual checks after `npm run dist:mac`:
+
+```bash
+codesign --verify --deep --strict --verbose=2 "release/v<version>/mac-arm64/Via.app"
+spctl -a -t exec -vv "release/v<version>/mac-arm64/Via.app"
+```
+
+## 4. Android release
+
+The Android release key never leaves the maintainer's computer: it is not a repository secret and the workflow never
+sees it. Every published APK must be signed with that same key, because the in-app updater installs an update only
+when its signer matches the installed app's. Keep the keystore and its passwords backed up offline.
+
+After the workflow has published the release for tag `vX.Y.Z` (and with `versionName` in `android/app/build.gradle`
+set to `X.Y.Z`), on the maintainer's computer:
+
+```bash
+npm run android:tunnel        # optional: the native cloudflared library; without it the APK offers LAN links only
+export VIA_KEYSTORE_PATH=/secure/path/via-release.jks
+export VIA_KEYSTORE_PASSWORD=…
+export VIA_KEY_ALIAS=…
+export VIA_KEY_PASSWORD=…
+node scripts/release-android.mjs                    # build and verify only
+node scripts/release-android.mjs --upload vX.Y.Z    # build, verify and add to the release
+```
+
+`scripts/release-android.mjs` never prints those values. It:
+
+1. builds the `prodRelease` variant through `scripts/build-android.mjs --release`;
+2. checks the signature with `apksigner`, refuses an APK signed with the Android debug key, and prints the signing
+   certificate's SHA-256, also as the `renderer/.well-known/assetlinks.json` entry that lets Android open
+   `https://via-p2p.pages.dev/@nick` links in the app (that file must list the release certificate);
+3. writes `release/android/vX.Y.Z/Via-X.Y.Z-android.apk`, its `.sha256`, and `update.json`, the manifest the app's
+   updater reads (it names the APK in `file`);
+4. with `--upload vX.Y.Z`, merges the APK's and `update.json`'s lines into the release's `SHA256SUMS` and uploads the
+   four files with `gh release upload --clobber` (`gh` must be logged in with write access to the repository).
+
+If the workflow runs again for the same tag, it keeps those `SHA256SUMS` lines; the Android files stay in the
+release.
+
+## 5. Cutting 2.0.0
+
+2.0.0 is a major version: 1.0.x and 2.0 devices do not find each other on the LAN, and Android phones with a 1.0.x APK
+(signed with a debug key) must reinstall once. Cut it in this order.
+
+1. **Prepare** (section 1): `package.json`, the lockfile, `versionName '2.0.0'` with `versionCode 200`,
+   `VIA_APP_VERSION` and the `## [2.0.0]` section of the changelog, with `npm test` and `npm run test:java`
+   passing.
+2. **Release candidate.** Tag the commit and push the tag to `tanoy2k/via-p2p`:
+
+   ```bash
+   git tag v2.0.0-rc.1
+   git push origin v2.0.0-rc.1
+   ```
+
+   The workflow publishes a pre-release with the desktop installers. `scripts/release-android.mjs --upload` takes
+   only `v<versionName>` (`v2.0.0`), so for the candidate build the APK without `--upload` and install it from
+   `release/android/v2.0.0/` by hand. Try at least two 2.0 devices on the same LAN, one of them Android, and a
+   desktop on each platform. For another round, fix the problem and tag `v2.0.0-rc.2`.
+3. **Final tag.** Tag the commit of the last good candidate and push it:
+
+   ```bash
+   git tag v2.0.0 "v2.0.0-rc.1^{commit}"     # the last good candidate
+   git push origin v2.0.0
+   ```
+
+   The workflow publishes the release as the latest one, with the `## [2.0.0]` notes.
+4. **Android.** On the maintainer's computer, with the `VIA_KEYSTORE_*` variables set (section 4):
+
+   ```bash
+   node scripts/release-android.mjs --upload v2.0.0
+   ```
+
+   Check that the certificate SHA-256 it prints is the one in `renderer/.well-known/assetlinks.json`.
+5. **Website.** Deploy Cloudflare Pages last, once every download is in the release:
+
+   ```bash
+   npm run pages:deploy     # scripts/build-pages.mjs, then wrangler pages deploy (needs a logged-in wrangler)
+   ```
+
+   It publishes the landing page (whose download buttons open the latest release), the web app, `install.sh` and
+   `/.well-known/assetlinks.json`, which lets Android open `https://via-p2p.pages.dev/@nick` links in the app.
+   Afterwards, check that `curl -fsSL https://via-p2p.pages.dev/install.sh | sh` installs 2.0.0 on a Mac or Linux
+   machine.

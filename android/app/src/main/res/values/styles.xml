@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.Via" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">@font/dm_sans</item>
+        <item name="android:colorBackground">#1C231B</item>
+        <item name="android:colorBackgroundFloating">#1C231B</item>
+        <item name="android:colorAccent">#D5FF5F</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">#101410</item>
+        <item name="android:statusBarColor">#101410</item>
+        <item name="android:navigationBarColor">#101410</item>
+    </style>
+</resources>

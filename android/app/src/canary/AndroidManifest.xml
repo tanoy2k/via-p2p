@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- Vía Pruebas (docs/test-network.md) opens no real links (via:, https://via-p2p.pages.dev/@nick); only
+             test-network invite links (the staging site) open it. All of MainActivity's filters are dropped and only the
+             launcher, share and staging-link ones are declared again, so a link filter added later in main never reaches this app. -->
+        <activity android:name=".MainActivity" tools:node="merge">
+            <intent-filter tools:node="removeAll"/>
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
+            <!-- Test-network invite links (https://via-p2p-staging.pages.dev/@nick) open Vía Pruebas only; not verified
+                 (no autoVerify), so Android may ask which app opens them. -->
+            <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/><data android:host="via-p2p-staging.pages.dev"/><data android:pathPattern="/@.*"/></intent-filter>
+        </activity>
+    </application>
+</manifest>

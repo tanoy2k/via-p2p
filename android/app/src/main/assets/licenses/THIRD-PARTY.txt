@@ -1,0 +1,18 @@
+Vía para Android — componentes distribuidos
+
+DM Sans: SIL Open Font License 1.1. Licencias completas en esta carpeta.
+AndroidX Core 1.16.0, Activity 1.10.1, DocumentFile 1.1.0 y dependencias transitivas: Apache License 2.0. https://android.googlesource.com/platform/frameworks/support/
+Desugar JDK libraries 2.1.5: https://github.com/google/desugar_jdk_libs/blob/master/LICENSE
+ZXing Android Embedded 4.3.0 y ZXing Core: Apache License 2.0. https://github.com/journeyapps/zxing-android-embedded
+NanoHTTPD 2.3.1: Modified BSD license. https://github.com/NanoHttpd/nanohttpd/blob/nanohttpd-project-2.3.1/LICENSE.md
+Bouncy Castle Java 1.80: MIT-style license. https://www.bouncycastle.org/licence.html
+cloudflared 2026.10.3: Apache License 2.0, incluida como cloudflared-APACHE-2.0.txt. https://github.com/cloudflare/cloudflared
+Go runtime 1.27.3: BSD 3-clause license. https://go.dev/LICENSE
+
+El túnel se compila del código fuente oficial para android/arm64 con Android NDK 28.2, CGO habilitado y alineación de páginas de 16 KB. Se incluye en el APK cuando la compilación lo trae (sin él, solo hay enlaces por la red local); Vía no descarga ejecutables al iniciar.
+
+OkHttp 4.12.0 y Okio — Square, Inc. — Apache License 2.0.
+https://github.com/square/okhttp · https://github.com/square/okio
+Kotlin standard library — JetBrains — Apache License 2.0.
+https://github.com/JetBrains/kotlin
+Texto de licencia: Apache-2.0.txt.

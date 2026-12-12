@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hablemos por Vía</title>
+  <meta name="description" content="Te invitaron a conversar por Vía: mensajería cifrada de punta a punta, sin número de teléfono.">
+  <link rel="icon" href="/brand/symbol.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/tokens.css">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px;
+      font-family: var(--font-sans, Inter, system-ui, -apple-system, sans-serif); background: #070908; color: #eef2ee; }
+    .card { width: 100%; max-width: 420px; background: #101411; border: 1px solid #1f2620; border-radius: 22px; padding: 28px 22px 22px; text-align: center; }
+    .brand { display: inline-flex; align-items: center; gap: 8px; color: #9aa59b; font-size: 13px; text-decoration: none; margin-bottom: 22px; }
+    .brand img { width: 18px; height: 18px; }
+    .ava { width: 76px; height: 76px; border-radius: 50%; margin: 0 auto 12px; display: grid; place-items: center;
+      background: #d4f84a; color: #0c0f0c; font-size: 32px; font-weight: 800; }
+    h1 { font-size: 22px; margin: 0; }
+    .nick { color: #9aa59b; font-size: 14px; margin-top: 4px; }
+    .nick .ok { color: #7ee08a; }
+    .lead { color: #c8d0c8; font-size: 15px; line-height: 1.45; margin: 16px 0 22px; }
+    .btn { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-height: 52px;
+      border-radius: 14px; border: 1px solid #2a332b; background: #161b17; color: #eef2ee; text-decoration: none;
+      font-weight: 700; font-size: 15px; padding: 10px 14px; margin-top: 10px; cursor: pointer; }
+    .btn small { font-weight: 500; font-size: 12px; color: #9aa59b; margin-top: 2px; }
+    .btn.primary { background: #d4f84a; color: #0c0f0c; border-color: #d4f84a; }
+    .btn.primary small { color: #2f3a12; }
+    .foot { color: #7c877d; font-size: 12px; line-height: 1.45; margin-top: 18px; }
+    .missing { color: #f0b46b; font-size: 13px; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <a class="brand" href="/landing/"><img src="/brand/symbol.svg" alt=""> Vía</a>
+    <div class="ava" id="ava">@</div>
+    <h1 id="name">Hablemos por Vía</h1>
+    <div class="nick" id="nick"></div>
+    <p class="lead" id="lead">Te invitaron a conversar por Vía: mensajes cifrados de punta a punta, sin dar tu número de teléfono.</p>
+
+    <a class="btn primary" id="talk" href="/v2/">Hablar ahora desde el navegador
+      <small>Sin instalar nada: elegís un @nick o recuperás el tuyo</small></a>
+    <a class="btn" id="open" href="#">Abrir en la app Vía
+      <small>Si ya la tenés instalada</small></a>
+    <a class="btn" href="/landing/#descargar">Descargar Vía
+      <small>Android, Mac, Windows y Linux</small></a>
+
+    <p class="missing" id="missing" hidden></p>
+    <p class="foot">¿Ya usás Vía en otro equipo? Desde "Hablar ahora" también podés vincular este navegador con el QR y ver tus chats acá.</p>
+  </main>
+  <script>
+    (async () => {
+      const raw = decodeURIComponent(location.pathname.replace(/^\/+/, '').replace(/\/+$/, ''));
+      const nick = raw.replace(/^@+/, '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 32);
+      const $ = (id) => document.getElementById(id);
+      if (!nick) return;
+      $('nick').textContent = '@' + nick;
+      $('ava').textContent = nick[0].toUpperCase();
+      $('talk').href = '/v2/?add=' + encodeURIComponent(nick);
+      // Android: open the app if it is installed; if not, Chrome stays on this page.
+      const back = location.origin + '/@' + nick;
+      $('open').href = /Android/i.test(navigator.userAgent)
+        ? 'intent://open/@' + nick + '#Intent;scheme=via;S.browser_fallback_url=' + encodeURIComponent(back) + ';end'
+        : 'via://open/@' + nick;
+      try {
+        const r = await fetch('/api/directory/lookup?nick=' + encodeURIComponent(nick)).then((x) => x.json());
+        const user = r && r.found ? r.user : null;
+        if (user) {
+          const person = String(user.person || '').trim();
+          if (person) { $('name').textContent = person; $('ava').textContent = person[0].toUpperCase(); }
+          if (user.verified || user.signed) $('nick').innerHTML = '@' + nick + ' <span class="ok">✓</span>';
+          $('lead').textContent = (person || '@' + nick) + ' te invita a conversar por Vía: mensajes cifrados de punta a punta, sin dar tu número de teléfono.';
+          document.title = 'Hablá con ' + (person || '@' + nick) + ' por Vía';
+        } else {
+          $('missing').hidden = false;
+          $('missing').textContent = '@' + nick + ' todavía no está en Vía. Igual podés crear tu cuenta y escribirle cuando se sume.';
+        }
+      } catch {}
+    })();
+  </script>
+</body>
+</html>
