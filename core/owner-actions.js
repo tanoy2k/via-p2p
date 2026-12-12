@@ -232,6 +232,8 @@ export async function executeOwnerAction(core, action, p, auth) {
       if (!core.chat.devicesOf(`@${nick}`).length) fail(`@${nick} todavía no tiene un equipo que pueda recibir mensajes cifrados.`, 404);
       return { ok: true, conv: `@${nick}` };
     }
+    case 'call.ring.sign': return core.signRing(p);
+    case 'call.ring.verify': return core.verifyRing(p);
     // Read-only: a profile's network is fixed when it is created (docs/test-network.md); testing uses a separate profile.
     case 'call.signalling': return core.remoteChat.signalling();
     case 'relay.environment': if (p.env) fail('La red no se cambia: para probar, abrí la red de pruebas (es un perfil aparte).', 400); return core.remoteChat.environment();

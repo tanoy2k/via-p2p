@@ -176,6 +176,31 @@ home. The 70 km list carries no distance and no position.
   reversible); instead an OPRF-based blind lookup (RFC 9497) with strict rate limits, off by default, and every first
   contact arriving as a request.
 
+## Who is calling
+
+A call ring keeps the fields older versions read (`callerName`, a device label anyone can type; `withVideo`; `callId`) and adds
+`auth: { v: 1, nick, account, key, alg, ts, sig }`: the caller's `@nick`, its account key (left out by older
+single-key entries), the calling device's key and a signature by that **device** key (never the account key) over
+`"via-call-ring-v1\n" + canonical({ callId, calleeNick, callerNick, ts, withVideo })`.
+
+The callee checks it against its own `@nick` (never one taken from the ring), a timestamp within 2 minutes, and the
+caller's signed device map from the directory (kept 10 minutes, read again once when the key is not in it) or a stored
+contact of that `@nick` with that key. Only then does the screen show the contact, or "@nick · verificado" for someone
+who is not one yet; anything else shows the device label as "sin verificar". "Agendar" after a call adds a verified
+`@nick` as a real contact (the same as adding it by invite link). With "solo contactos" on, a verified stranger
+leaves an invitation and an unverified ring is declined without one; a ring that could not be checked in time (1.5 s)
+is neither rung nor declined, and the next re-ring asks again. Code: `ringMessage` and `verifyRing` in
+`core/account-map.js` (`AccountCrypto` on Android).
+
+On Android the native ring, which can sound before the screen is up, checks only offline (`Account.verifyRingLocal`):
+a stored contact of that `@nick` with that key, or, for the account's own `@nick`, a key in its own signed device map.
+It shows "@nick" only for such a ring, never "verificado", and with "solo contactos" on it rings only for a contact
+or another device of the account. A ring that does not check there cannot end a live call.
+
+"Verificado" covers the ring only: who rang, for which call. It does not cover the media stream. The offer and answer
+that set up the call are not signed yet, so the DTLS fingerprint the media is encrypted to is not bound to the
+caller's device key; signing it is planned.
+
 ## Separation on shared computers
 
 - Each OS user has its own data folder and its own keychain entry, so two people with separate OS accounts on the same

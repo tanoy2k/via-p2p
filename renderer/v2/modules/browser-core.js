@@ -430,7 +430,7 @@
     const nick = prof.nick || 'usuario', person = prof.person || nick;
     const routes = relay?.snapshot?.() || { status: 'connecting', peers: [] };
     return {
-      appVersion: '2.0.0',
+      appVersion: '1.2.0',
       identity: { public: { name: person, id: me?.address || `web-${nick}` } },
       device: { name: `Vía Web (${person})`, platform: 'web', addresses: [], via: { nick } },
       devices: people(),
@@ -481,7 +481,44 @@
     'channel.update': (p) => { const ch = state.channels.find((c) => c.id === p.id); if (ch) { if (p.name) ch.name = clean(p.name, 60); if (p.description !== undefined) ch.description = clean(p.description, 200); if (p.color) ch.color = p.color; changed(); } return { ok: true, channel: ch || null }; },
     'channel.delete': (p) => { state.channels = state.channels.filter((c) => c.id !== p.id || c.id === 'personal'); state.messages = state.messages.filter((m) => m.channelId !== p.id); changed(); return { ok: true }; },
     'account.status': () => ({ ok: true, account: state.profile?.accountId ? { accountId: state.profile.accountId } : null }),
+    'call.ring.sign': (p) => signRing(p),
+    'call.ring.verify': (p) => verifyRing(p),
   };
+
+  // Call rings (docs/identity.md), as core/service.js does them: this browser's device key signs who calls whom, and
+  // a ring's @nick counts only when its signature checks against a stored contact or the directory's signed map.
+  const mapLib = () => import('/v2/modules/account-map.js');
+  async function signRing(p) {
+    const lib = await mapLib();
+    const nick = lib.cleanNick(myNick()), callee = lib.cleanNick(p.calleeNick);
+    if (!nick || !callee || typeof p.callId !== 'string' || !p.callId || p.callId.length > 128) throw new Error('Llamada inválida.');
+    const ts = Date.now();
+    const sig = await me.sign(lib.ringMessage({ callId: p.callId, calleeNick: callee, callerNick: nick, ts, withVideo: p.withVideo }));
+    return { v: 1, nick, ...(state.profile?.account ? { account: lib.spkiB64(state.profile.account) } : {}), key: lib.spkiB64(me.publicKey), alg: me.alg, ts, sig };
+  }
+  const ringEntries = new Map(); // nick -> { entry, at }: directory entries, kept 10 minutes, at most 200 (as core/service.js)
+  async function ringEntry(nick, refresh = false) {
+    const hit = ringEntries.get(nick);
+    if (!refresh && hit && Date.now() - hit.at < 600000) return { entry: hit.entry, cached: true };
+    const res = await relayFetch(`/v1/web/directory?nick=${encodeURIComponent(nick)}`).catch(() => null);
+    const entry = res?.ok ? (await res.json().catch(() => ({})))?.user || null : null;
+    if (entry) { ringEntries.set(nick, { entry, at: Date.now() }); if (ringEntries.size > 200) ringEntries.delete(ringEntries.keys().next().value); }
+    return { entry };
+  }
+  async function verifyRing({ auth, callId, withVideo } = {}) {
+    const lib = await mapLib();
+    const mine = lib.cleanNick(myNick()), nick = lib.cleanNick(typeof auth?.nick === 'string' ? auth.nick : '');
+    if (!mine || !nick || typeof callId !== 'string' || !callId) return { verified: false };
+    const opts = { callId, calleeNick: mine, withVideo: Boolean(withVideo) };
+    const verified = () => ({ verified: true, nick, ...(devicesOf(`@${nick}`).length ? { peerId: `@${nick}` } : {}) });
+    const sameKey = (x) => { try { return lib.spkiB64(x.publicKey) === lib.spkiB64(auth.key); } catch { return false; } };
+    const stored = state.peers.find((x) => nickOf(x) === nick && sameKey(x));
+    if (stored && (await lib.verifyRing(auth, { ...opts, entry: { nick, publicKey: stored.publicKey } })).ok) return verified();
+    const { entry, cached } = await ringEntry(nick);
+    let r = await lib.verifyRing(auth, { ...opts, entry });
+    if (!r.ok && r.reason === 'unknown-key' && cached) r = await lib.verifyRing(auth, { ...opts, entry: (await ringEntry(nick, true)).entry });
+    return r.ok ? verified() : { verified: false };
+  }
 
   function send(p) {
     const text = clean(p.text, 20000);

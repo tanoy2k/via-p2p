@@ -510,4 +510,89 @@ final class AccountCrypto {
   static JSONObject signMigration(Ed25519PrivateKeyParameters deviceKey, String nick, String accountId, long ts) throws Exception {
     return new JSONObject().put("ts", ts).put("sig", sign(deviceKey, migrateMessage(nick, accountId, ts)));
   }
+
+  // ---- call rings (ringMessage / verifyRing in core/account-map.js) ------------------------------
+
+  static final long RING_SKEW_MS = 120_000L;
+
+  static String ringMessage(String callId, String calleeNick, String callerNick, long ts, boolean withVideo) {
+    try {
+      JSONObject o = new JSONObject().put("callId", callId).put("calleeNick", calleeNick).put("callerNick", callerNick).put("ts", ts).put("withVideo", withVideo);
+      return "via-call-ring-v1\n" + canonical(o);
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /** The auth a ring carries, signed by this DEVICE's key (never the account key). account may be empty. */
+  static JSONObject signRing(Ed25519PrivateKeyParameters deviceKey, String account, String nick, String callId, String calleeNick, boolean withVideo, long ts) throws Exception {
+    JSONObject auth = new JSONObject().put("v", 1).put("nick", nick);
+    if (account != null && !account.isEmpty()) auth.put("account", spkiB64(account));
+    return auth.put("key", spkiOf(deviceKey)).put("alg", "ed25519").put("ts", ts).put("sig", sign(deviceKey, ringMessage(callId, calleeNick, nick, ts, withVideo)));
+  }
+
+  private static boolean sameKey(String a, String b) {
+    try {
+      return a != null && b != null && !a.isEmpty() && !b.isEmpty() && spkiB64(a).equals(spkiB64(b));
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  private static JSONObject ringFail(String reason) {
+    try {
+      return new JSONObject().put("ok", false).put("reason", reason);
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /**
+   * Checks a ring's auth against what this device trusts about the caller's @nick: entry is its directory entry
+   * ({ signed, account } or a legacy { publicKey }) or { nick, publicKey } of a stored contact. calleeNick is this
+   * device's own @nick. Returns { ok: true, nick } or { ok: false, reason } ("unknown-key": not in that entry).
+   */
+  static JSONObject verifyRing(JSONObject auth, String callId, String calleeNick, boolean withVideo, JSONObject entry, long now) {
+    try {
+      Object v = auth == null ? null : auth.opt("v");
+      if (!(v instanceof Number) || ((Number) v).doubleValue() != 1) return ringFail("no-auth");
+      String nick = cleanNick(auth.opt("nick") instanceof String ? auth.getString("nick") : ""), callee = cleanNick(calleeNick);
+      Object key = auth.opt("key"), sig = auth.opt("sig"), ts = auth.opt("ts");
+      if (nick.isEmpty() || callee.isEmpty() || callId == null || callId.isEmpty() || !(key instanceof String) || !(sig instanceof String)) return ringFail("invalid");
+      if (!(ts instanceof Number) || !safeInt(ts) || Math.abs(now - ((Number) ts).longValue()) > RING_SKEW_MS) return ringFail("stale");
+      long at = ((Number) ts).longValue();
+      String k;
+      try {
+        k = spkiB64((String) key);
+      } catch (Exception e) {
+        return ringFail("invalid");
+      }
+      if (entry == null) return ringFail("no-entry");
+      String claimed = auth.opt("account") instanceof String ? auth.getString("account") : "";
+      String signer, alg;
+      JSONObject signed = entry.optJSONObject("signed");
+      if (signed != null) {
+        String account = entry.optString("account", "");
+        JSONObject check = verifyDeviceMap(signed, nick, account.isEmpty() ? claimed : account, 0);
+        if (!check.optBoolean("ok")) return ringFail("bad-map");
+        JSONObject map = check.getJSONObject("map");
+        if (!claimed.isEmpty() && !sameKey(claimed, map.optString("account"))) return ringFail("other-account");
+        JSONObject d = deviceIn(map, k);
+        if (d == null) return ringFail("unknown-key");
+        signer = d.getString("key");
+        alg = d.getString("alg");
+      } else {
+        String en = entry.optString("nick", "");
+        if (!en.isEmpty() && !cleanNick(en).equals(nick)) return ringFail("other-nick");
+        if (!sameKey(entry.optString("publicKey", ""), k)) return ringFail("unknown-key");
+        signer = k;
+        alg = "";
+      }
+      String m = ringMessage(callId, callee, nick, at, withVideo), s = (String) sig;
+      boolean ok = alg.isEmpty() ? verifySig(signer, "ed25519", s, m) || verifySig(signer, "p256", s, m) : verifySig(signer, alg, s, m);
+      return ok ? new JSONObject().put("ok", true).put("nick", nick) : ringFail("bad-signature");
+    } catch (Exception e) {
+      return ringFail("invalid");
+    }
+  }
 }

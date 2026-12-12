@@ -106,7 +106,7 @@ Each entry carries the SHA-256 of the previous entry (`prevHash`) and of its own
 public key of the device identity that signed it (`signerKey`), and an Ed25519 signature over the entry
 (`entrySig`). The ledger reads the identity when it records, so it signs with the current device key (also after an
 account recovery) and records nothing while no identity is loaded. `verifyChain` checks every link, every hash and
-every signature against the key the entry stores. Entries written before 2.0 have no `signerKey`: they are counted
+every signature against the key the entry stores. Entries written before 1.2 have no `signerKey`: they are counted
 as legacy, checked by hash only, and accepted only before the first signed entry. Signed entries whose key is not the
 current device key are counted apart. The Agents screen shows the ledger, read-only, with the state of the chain.
 

@@ -129,3 +129,124 @@ test('until Vía may run unrestricted, Android prompts on every foregrounding an
   assert.match(v2, /function syncBatteryBanner\(\)/);
   assert.doesNotMatch(v2, /v2-battery-banner[^\n]*(close|dismiss)/i);
 });
+
+// Calls carry the caller's signed @nick (docs/identity.md): the native ring only forwards it; the WebView verifies.
+test('CallService forwards the ring\'s auth, knows its own rings by key (not by name) and honours contacts-only', async () => {
+  const src = code(await read('CallService.java'));
+  const ws = body(src, 'private void connectWs()');
+  assert.match(ws, /JSONObject auth = obj\.optJSONObject\("auth"\);/);
+  assert.match(ws, /WebAppActivity\.deliverIncomingFromService\(caller, withVideo, callId, ringAuth\);/);
+  // The name-based self-check is gone: a ring of this phone is one signed with this device's key.
+  assert.doesNotMatch(src, /ownDeviceName|caller\.equals\(own/);
+  assert.match(ws, /if \(ownRing\(authKey\)\) return;/);
+  assert.match(body(src, 'private static boolean ownRing('), /PeerTrust\.sameKey\(authKey, mine\)/);
+  // Before the screen: "@nick" only for a ring verified offline, the device label otherwise, never a verified mark.
+  assert.match(ws, /String label = ownAccount \? caller : !verifiedNick\.isEmpty\(\) \? "@" \+ verifiedNick : unverifiedLabel\(caller\);/);
+  assert.match(ws, /showIncomingCallNotificationStatic\(CallService\.this, label, withVideo, callId, caller, ringAuth\);/);
+  assert.doesNotMatch(src, /verificad/);
+  // The notification hands the raw ring (name + auth) back to the screen when tapped or answered.
+  const notif = body(src, 'public static void showIncomingCallNotificationStatic(Context ctx, String title,');
+  assert.match(notif, /fullIntent\.putExtra\("incoming_auth", ringAuth\);/);
+  assert.match(notif, /answerIntent\.putExtra\("incoming_auth", ringAuth\);/);
+  assert.match(notif, /fullIntent\.putExtra\("incoming_caller", ringName\);/);
+  // "Solo contactos" mirrored from the screen: only a verified contact (or another device of the account) rings natively.
+  assert.match(ws, /if \(contactsOnly\(CallService\.this\) && !ownAccount && !knownContactNick\(verifiedNick\)\) \{/);
+  assert.match(body(src, 'private static boolean knownContactNick('), /People\.devicesOf\(svc\.identity\.state, "@" \+ verifiedNick\)/);
+  assert.match(body(src, 'static void setContactsOnly('), /putBoolean\(PREF_CONTACTS_ONLY, on\)/);
+
+  const web = code(await read('WebAppActivity.java'));
+  assert.match(web, /public static void deliverIncomingFromService\(String caller, boolean withVideo, String callId, String auth\)/);
+  const dispatch = body(web, 'private void dispatchIncomingToWebView(');
+  assert.match(dispatch, /window\.__viaNativeIncoming\("/);
+  assert.match(dispatch, /org\.json\.JSONObject\.quote\(auth == null \? "" : auth\)/);
+  assert.match(web, /"incoming_call", "incoming_caller", "incoming_video", "incoming_call_id", "incoming_auth",/);
+  assert.match(web, /pendingIncomingAuth = intent\.getStringExtra\("incoming_auth"\);/);
+  assert.match(web, /if \("preferences\.calls-contacts-only"\.equals\(action\)\) \{[\s\S]*?CallService\.setContactsOnly\(WebAppActivity\.this, p\.optBoolean\("enabled"\)\);/);
+});
+
+// Review of signed rings: the native ring never trusts the raw auth.nick. A ring names someone (label, contacts-only, the live
+// call's peer) only when its signature checks offline, against this account's own @nick (Account.verifyRingLocal).
+test('Account.verifyRingLocal: the offline half of verifyRing, own @nick by key in the signed map, no network', async () => {
+  const acc = code(await read('Account.java'));
+  const local = body(acc, 'String verifyRingLocal(JSONObject auth, String callId, boolean withVideo)');
+  // No network on the socket thread: no directory read, no HTTP.
+  assert.doesNotMatch(local, /directoryUser|ringEntry|ringEntries|call\(|Request|http|relay\(/);
+  // The callee is this account's own @nick, never a value from the ring.
+  assert.match(local, /String me = AccountCrypto\.cleanNick\(nick\(\)\)/);
+  assert.match(local, /AccountCrypto\.verifyRing\(auth, callId, me, withVideo, entry, System\.currentTimeMillis\(\)\)\.optBoolean\("ok"\) \? n : ""/);
+  // This account's own @nick: only a key of its verified signed map (by key), never a stored peer that names itself so.
+  const own = local.slice(local.indexOf('if (n.equals(me)) {'), local.indexOf('} else {'));
+  assert.match(own, /optJSONObject\("accountKey"\)/);
+  assert.match(own, /entry = new JSONObject\(\)\.put\("signed", new JSONObject\(signed\.toString\(\)\)\)\.put\("account", account\);/);
+  assert.doesNotMatch(own, /peers|nickOf/);
+  // Anyone else: a stored contact of that @nick with the signing key.
+  assert.match(local, /n\.equals\(People\.nickOf\(p\)\) && PeerTrust\.sameKey\(p\.optString\("publicKey"\), auth\.optString\("key", ""\)\)/);
+  // call.ring.verify tries it first, then the directory.
+  const verify = body(acc, 'JSONObject verifyRing(JSONObject auth, String callId, boolean withVideo)');
+  assert.match(verify, /boolean ok = !verifyRingLocal\(auth, callId, withVideo\)\.isEmpty\(\);/);
+  // Directory entries for rings are capped like the desktop core's.
+  assert.match(body(acc, 'private JSONObject ringEntry(String n)'), /if \(ringEntries\.size\(\) > 200\)/);
+});
+
+test('CallService: a forged auth.nick with contacts-only on does not ring', async () => {
+  const src = code(await read('CallService.java'));
+  const ws = body(src, 'private void connectWs()');
+  // The raw nick is never read: only verifyRingLocal names the caller.
+  assert.doesNotMatch(ws, /auth\.optString\("nick"/);
+  assert.doesNotMatch(src, /lastRingNick|String nick = auth/);
+  assert.match(ws, /String verifiedNick = verifiedRingNick\(auth, callId, withVideo\);/);
+  assert.match(body(src, 'private static String verifiedRingNick('), /return account\.verifyRingLocal\(auth, callId, withVideo\);/);
+  // Own account: a verified own @nick (by key, in verifyRingLocal), never the nick string itself.
+  assert.match(ws, /boolean ownAccount = !verifiedNick\.isEmpty\(\) && verifiedNick\.equals\(ownNick\(\)\);/);
+  // knownContactNick no longer accepts this account's own @nick (People.devicesOf never lists '@me').
+  const known = body(src, 'private static boolean knownContactNick(');
+  assert.doesNotMatch(known, /myNick|ownNick/);
+  // The contacts-only gate runs before anything rings, and returns.
+  const gate = ws.indexOf('if (contactsOnly(CallService.this) && !ownAccount && !knownContactNick(verifiedNick)) {');
+  assert.ok(gate > 0 && gate < ws.indexOf('startNativeRingtone(') && gate < ws.indexOf('showIncomingCallNotificationStatic('), 'gate first');
+  assert.match(ws.slice(gate, ws.indexOf('}', gate) + 1), /deliverIncomingFromService\(caller, withVideo, callId, ringAuth\)\);\s*return;/);
+});
+
+test('CallService: an unverified ring gets no "@" label', async () => {
+  const src = code(await read('CallService.java'));
+  const ws = body(src, 'private void connectWs()');
+  // "@" is put only on a verified @nick: the label, and the live-call peer key.
+  const ats = [...ws.matchAll(/"@" \+ (\w+)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(ats)], ['verifiedNick']);
+  assert.match(ws, /String label = ownAccount \? caller : !verifiedNick\.isEmpty\(\) \? "@" \+ verifiedNick : unverifiedLabel\(caller\);/);
+  assert.match(ws, /showIncomingCallNotificationStatic\(CallService\.this, label, withVideo, callId, caller, ringAuth\);/);
+});
+
+test('CallService: only a ring verified as the live call\'s peer may end it', async () => {
+  const src = code(await read('CallService.java'));
+  const ws = body(src, 'private void connectWs()');
+  // The peer is the verified identity: "@nick", or this account's device by its key; "" when unverified.
+  assert.match(ws, /String ringPeer = verifiedNick\.isEmpty\(\) \? "" : ownAccount \? "key:" \+ AccountCrypto\.spkiB64\(authKey\) : "@" \+ verifiedNick;/);
+  assert.match(ws, /boolean samePeer = !ringPeer\.isEmpty\(\) && ringPeer\.equals\(livePeer\);/);
+  // No name match: callerName is a label anyone can type.
+  assert.doesNotMatch(ws, /caller\.equals\(call\.peer\)/);
+  // While a call is live, anything but a new call id from that verified peer returns before the hangup.
+  const live = ws.indexOf('if (call.active && (!samePeer || callId.isEmpty() || callId.equals(lastRingCallId) || seenRingIds.containsKey(callId))) {');
+  const hangup = ws.indexOf('WebAppActivity.runCallControl("hangup");');
+  assert.ok(live > 0 && live < hangup, 'checked before the hangup');
+  assert.match(ws.slice(live, hangup), /ignored: a call is live"\);\s*return;/);
+  assert.match(ws, /lastRingPeer = ringPeer;/);
+});
+
+test('WebAppActivity: answering from the notification waits for the verified ring (no fixed delay)', async () => {
+  const web = code(await read('WebAppActivity.java'));
+  const intent = body(web, 'protected void onNewIntent(Intent intent)');
+  assert.doesNotMatch(intent, /postDelayed\([^;]*accept-incoming/);
+  assert.match(intent, /dispatchIncomingToWebView\(c, v, id, auth\);\s*webView\.evaluateJavascript\("window\.__viaAcceptWhenReady && window\.__viaAcceptWhenReady\("\s*\+ org\.json\.JSONObject\.quote\(id == null \? "" : id\) \+ "\);", null\);/);
+});
+
+test('an unverified native ring never shows an @-name and says "sin verificar" first; replayed call ids cannot end a live call', async () => {
+  const src = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/CallService.java'), 'utf8');
+  const labels = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/CallLabels.java'), 'utf8');
+  assert.match(src, /String label = ownAccount \? caller : !verifiedNick\.isEmpty\(\) \? "@" \+ verifiedNick : unverifiedLabel\(caller\);/);
+  assert.match(src, /return CallLabels\.unverified\(callerName\);/);
+  assert.match(labels, /UNVERIFIED_PREFIX = "Sin verificar · "/);
+  assert.doesNotMatch(labels, /^import android/m, 'pure Java, tested in the interop harness (test/java-interop/ring-interop.mjs)');
+  assert.match(src, /seenRingIds\.containsKey\(callId\)/);
+  assert.match(src, /if \(!callId\.isEmpty\(\) && !ringPeer\.isEmpty\(\)\) seenRingIds\.put\(callId, Boolean\.TRUE\);/);
+});

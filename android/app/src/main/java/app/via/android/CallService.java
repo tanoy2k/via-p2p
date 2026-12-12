@@ -48,6 +48,8 @@ public class CallService extends Service {
     private boolean fetchingKey = false;
     private static final String PREFS_NAME = "via_labs_call";
     private static final String PREF_ROOM = "signal_room";
+    /** The screen's "solo contactos" for calls (v2.js callsFromTrustedOnly), mirrored here for rings before it loads. */
+    private static final String PREF_CONTACTS_ONLY = "contacts_only";
     /**
      * Each account rings in its own room, ROOM_PREFIX + @nick (the same formula as getSignalRoom() in v2.js).
      * There is no default room: until the account's @nick is known the service does not connect.
@@ -66,6 +68,16 @@ public class CallService extends Service {
      * activeOutgoingCallId (setOutgoingCallId), which wins. Both read and written under the class lock.
      */
     private static String lastRingCallId = "";
+    /**
+     * Who the last rung call came from, as verified here (ringPeer): "@nick" of a contact, "key:<spki>" for a device of
+     * this account, "" when unverified. Only a ring verified as the live call's peer may end that call.
+     */
+    private static String lastRingPeer = "";
+    // Call ids that already rang here (bounded): a replayed signed ring from the live call's peer, with an earlier
+    // call id still inside the signature's time window, must not end the live call.
+    private static final java.util.LinkedHashMap<String, Boolean> seenRingIds = new java.util.LinkedHashMap<String, Boolean>() {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Boolean> e) { return size() > 64; }
+    };
     private static String answeredCallId = "";
 
     /** The live call's id, or "" when unknown. Under the class lock. */
@@ -562,14 +574,67 @@ public class CallService extends Service {
         }
     }
 
-    /** This device's own name (the callerName its screen puts on the rings it sends), or "" while unknown. */
-    private static String ownDeviceName() {
+    /** True when the ring's auth was signed with this device's own key: a ring this phone's screen sent. */
+    private static boolean ownRing(String authKey) {
+        String mine = People.selfKey;
+        return authKey != null && !authKey.isEmpty() && mine != null && !mine.isEmpty() && PeerTrust.sameKey(authKey, mine);
+    }
+
+    static void setContactsOnly(Context ctx, boolean on) {
         try {
-            ViaService svc = ViaService.instance;
-            if (svc == null || svc.identity == null || svc.identity.me == null) return "";
-            return svc.identity.me.optString("name", "").trim();
+            ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(PREF_CONTACTS_ONLY, on).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean contactsOnly(Context ctx) {
+        try {
+            return ctx.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(PREF_CONTACTS_ONLY, false);
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /**
+     * The ring's @nick when its signature checks here without the network (Account.verifyRingLocal, against this
+     * account's own @nick as callee): a stored contact with that key, or a device of this account's signed map. ""
+     * when it does not (no auth, unknown key, the core not up yet); the screen may still verify it online.
+     */
+    private static String verifiedRingNick(JSONObject auth, String callId, boolean withVideo) {
+        if (auth == null || callId == null || callId.isEmpty()) return "";
+        ViaService svc = ViaService.instance;
+        Account account = svc == null || svc.identity == null ? null : svc.account;
+        if (account == null) return "";
+        try {
+            return account.verifyRingLocal(auth, callId, withVideo);
         } catch (Throwable e) {
             return "";
+        }
+    }
+
+    /** This account's own @nick (cleaned as Account.verifyRingLocal does), or "" while unknown. */
+    private static String ownNick() {
+        ViaService svc = ViaService.instance;
+        if (svc == null || svc.identity == null) return "";
+        try {
+            synchronized (svc) {
+                return AccountCrypto.cleanNick(People.myNick(svc.identity.state));
+            }
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    /** A verified @nick that is one of the contacts the native core holds. This account's own @nick never is one. */
+    private static boolean knownContactNick(String verifiedNick) {
+        if (verifiedNick == null || verifiedNick.isEmpty()) return false;
+        ViaService svc = ViaService.instance;
+        if (svc == null || svc.identity == null) return false;
+        try {
+            synchronized (svc) {
+                return !People.devicesOf(svc.identity.state, "@" + verifiedNick).isEmpty();
+            }
+        } catch (Throwable e) {
+            return false;
         }
     }
 
@@ -770,7 +835,16 @@ public class CallService extends Service {
     }
 
     public static void showIncomingCallNotificationStatic(Context ctx, String callerName, boolean withVideo, String callId) {
+        showIncomingCallNotificationStatic(ctx, callerName, withVideo, callId, callerName, "");
+    }
+
+    /**
+     * title is what the notification shows; ringCaller and auth (raw JSON, may be "") go back to the screen when the
+     * notification is tapped or answered, so it verifies the ring itself.
+     */
+    public static void showIncomingCallNotificationStatic(Context ctx, String title, boolean withVideo, String callId, String ringCaller, String auth) {
         if (ctx == null) return;
+        String callerName = title;
         ensureCallChannel(ctx);
         try {
             PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
@@ -785,16 +859,20 @@ public class CallService extends Service {
         String safeName = (callerName != null && !callerName.trim().isEmpty()) ? callerName.trim() : "Contacto Vía";
         Intent fullIntent = callIntent(ctx);
         fullIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        String ringName = (ringCaller != null && !ringCaller.trim().isEmpty()) ? ringCaller.trim() : safeName;
+        String ringAuth = auth != null ? auth : "";
         fullIntent.putExtra("incoming_call", true);
-        fullIntent.putExtra("incoming_caller", safeName);
+        fullIntent.putExtra("incoming_caller", ringName);
         fullIntent.putExtra("incoming_video", withVideo);
         fullIntent.putExtra("incoming_call_id", callId);
+        fullIntent.putExtra("incoming_auth", ringAuth);
 
         Intent answerIntent = callIntent(ctx);
         answerIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        answerIntent.putExtra("incoming_caller", safeName);
+        answerIntent.putExtra("incoming_caller", ringName);
         answerIntent.putExtra("incoming_video", withVideo);
         answerIntent.putExtra("incoming_call_id", callId);
+        answerIntent.putExtra("incoming_auth", ringAuth);
         answerIntent.putExtra("action_accept_call", true);
 
         Intent declineIntent = callIntent(ctx);
@@ -830,10 +908,6 @@ public class CallService extends Service {
 
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.notify(NOTIF_CALL_ID, nb.build());
-    }
-
-    private void showIncomingCallNotification(String callerName, boolean withVideo, String callId) {
-        showIncomingCallNotificationStatic(this, callerName, withVideo, callId);
     }
 
     private void connectWs() {
@@ -885,16 +959,41 @@ public class CallService extends Service {
                     if ("ring".equals(type)) {
                         String caller = obj.optString("callerName", "Contacto Vía");
                         boolean withVideo = obj.optBoolean("withVideo", false);
+                        // The caller's signed @nick (docs/identity.md): passed whole to the screen, which verifies it
+                        // online too. Here only what verifies offline counts; the notification never says "verificado".
+                        JSONObject auth = obj.optJSONObject("auth");
+                        String authJson = auth != null ? auth.toString() : "";
+                        if (authJson.length() > 4096) { auth = null; authJson = ""; }
+                        String authKey = auth != null ? auth.optString("key", "") : "";
+                        String ringAuth = authJson;
                         // Ignore rings that originated from this Android device itself
                         if (!callId.isEmpty() && callId.equals(activeOutgoingCallId)) return;
-                        // A ring this phone's own screen sent (named after this device) while its call id is not
-                        // known here yet: the screen in front already shows that call.
-                        if (activityInForeground && !caller.isEmpty() && caller.equals(ownDeviceName())) return;
+                        // A ring this phone's own screen sent (signed with this device's key) while its call id is not
+                        // known here yet: the screen already shows that call.
+                        if (ownRing(authKey)) return;
+                        // Never the raw auth.nick: a ring names someone only when its signature checks here.
+                        String verifiedNick = verifiedRingNick(auth, callId, withVideo);
+                        // Another device of this account is known by its key in the signed map, never by the @nick.
+                        boolean ownAccount = !verifiedNick.isEmpty() && verifiedNick.equals(ownNick());
+                        String ringPeer = verifiedNick.isEmpty() ? "" : ownAccount ? "key:" + AccountCrypto.spkiB64(authKey) : "@" + verifiedNick;
+                        // "@nick" only when verified; an unverified ring, or one of my devices (as the screen does), by
+                        // the name it sent.
+                        String label = ownAccount ? caller : !verifiedNick.isEmpty() ? "@" + verifiedNick : unverifiedLabel(caller);
+                        // "Solo contactos": only a verified contact (or a device of this account) rings here; the
+                        // screen, if open, decides the rest (an invitation for a verified @nick, a quiet decline otherwise).
+                        if (contactsOnly(CallService.this) && !ownAccount && !knownContactNick(verifiedNick)) {
+                            Log.i(TAG, "Ring " + callId + " not rung: calls from contacts only");
+                            mainHandler.post(() -> WebAppActivity.deliverIncomingFromService(caller, withVideo, callId, ringAuth));
+                            return;
+                        }
                         mainHandler.post(() -> {
                             // A ring during a live call is ignored: no ringtone, no incoming screen over the call.
                             synchronized (CallService.class) {
+                                String livePeer = !lastRingCallId.isEmpty() && lastRingCallId.equals(answeredCallId) ? lastRingPeer : "";
+                                // Only a ring verified as the live call's peer may touch it; anything else is ignored.
+                                boolean samePeer = !ringPeer.isEmpty() && ringPeer.equals(livePeer);
                                 // The ring repeats every ~2.5 s until answered: a repeat of the call we are in is not a new call.
-                                if (call.active && (!caller.equals(call.peer) || callId.isEmpty() || callId.equals(lastRingCallId))) {
+                                if (call.active && (!samePeer || callId.isEmpty() || callId.equals(lastRingCallId) || seenRingIds.containsKey(callId))) {
                                     Log.i(TAG, "Ring " + callId + " ignored: a call is live");
                                     return;
                                 }
@@ -906,6 +1005,8 @@ public class CallService extends Service {
                                     call.active = false;
                                 }
                                 lastRingCallId = callId;
+                                lastRingPeer = ringPeer;
+                                if (!callId.isEmpty() && !ringPeer.isEmpty()) seenRingIds.put(callId, Boolean.TRUE);
                             }
                             startNativeRingtone(CallService.this, callId);
                             // Stop ringing after 50 s even if the caller's 'cancel' never arrives (same as the screen).
@@ -913,9 +1014,9 @@ public class CallService extends Service {
                             ringingCallId = callId;
                             mainHandler.postDelayed(ringTimeout, RING_IN_MS);
                             if (!activityInForeground) {
-                                showIncomingCallNotification(caller, withVideo, callId);
+                                showIncomingCallNotificationStatic(CallService.this, label, withVideo, callId, caller, ringAuth);
                             }
-                            WebAppActivity.deliverIncomingFromService(caller, withVideo, callId);
+                            WebAppActivity.deliverIncomingFromService(caller, withVideo, callId, ringAuth);
                         });
                     } else if ("cancel".equals(type) || "hangup".equals(type) || "reject".equals(type) || "answer".equals(type)) {
                         mainHandler.post(() -> {
@@ -961,6 +1062,11 @@ public class CallService extends Service {
                 scheduleReconnect(webSocket);
             }
         });
+    }
+
+    /** An unverified ring's own name never looks like a verified @nick (CallLabels). */
+    static String unverifiedLabel(String callerName) {
+        return CallLabels.unverified(callerName);
     }
 
     private void scheduleReconnect(WebSocket closed) {

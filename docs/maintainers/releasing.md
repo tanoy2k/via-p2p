@@ -19,11 +19,11 @@ the desktop builds. Desktop packaging uses `electron-builder`, configured in `pa
 Pushing a tag `vX.Y.Z` (or running the workflow by hand with a tag) starts
 [`.github/workflows/release.yml`](../../.github/workflows/release.yml). It first checks that the tag is a semantic
 version and that the tag, without the `v` and without a pre-release suffix, equals `version` in the tagged
-`package.json`: `v2.0.0` and `v2.0.0-rc.1` both need `2.0.0`. Otherwise it stops before building anything.
+`package.json`: `v1.2.0` and `v1.2.0-rc.1` both need `1.2.0`. Otherwise it stops before building anything.
 
-A tag with a pre-release suffix (`v2.0.0-rc.1`) is published as a pre-release. It never becomes the latest release,
-which is what `install.sh` and the Android app's update fallback read. Its notes come from a `## [2.0.0-rc.1]`
-section if there is one, otherwise from `## [2.0.0]`. Its installers carry the plain version (`Via-2.0.0-…`), the one
+A tag with a pre-release suffix (`v1.2.0-rc.1`) is published as a pre-release. It never becomes the latest release,
+which is what `install.sh` and the Android app's update fallback read. Its notes come from a `## [1.2.0-rc.1]`
+section if there is one, otherwise from `## [1.2.0]`. Its installers carry the plain version (`Via-1.2.0-…`), the one
 in `package.json`.
 
 | Job | Runner | Output |
@@ -183,37 +183,37 @@ node scripts/release-android.mjs --upload vX.Y.Z    # build, verify and add to t
 If the workflow runs again for the same tag, it keeps those `SHA256SUMS` lines; the Android files stay in the
 release.
 
-## 5. Cutting 2.0.0
+## 5. Cutting 1.2.0
 
-2.0.0 is a major version: 1.0.x and 2.0 devices do not find each other on the LAN, and Android phones with a 1.0.x APK
+1.2.0 breaks compatibility with 1.0.x: 1.0.x and 1.2 devices do not find each other on the LAN, and Android phones with a 1.0.x APK
 (signed with a debug key) must reinstall once. Cut it in this order.
 
-1. **Prepare** (section 1): `package.json`, the lockfile, `versionName '2.0.0'` with `versionCode 200`,
-   `VIA_APP_VERSION` and the `## [2.0.0]` section of the changelog, with `npm test` and `npm run test:java`
+1. **Prepare** (section 1): `package.json`, the lockfile, `versionName '1.2.0'` with `versionCode 202` (it only grows: 1.2.0 shipped as 200),
+   `VIA_APP_VERSION` and the `## [1.2.0]` section of the changelog, with `npm test` and `npm run test:java`
    passing.
 2. **Release candidate.** Tag the commit and push the tag to `tanoy2k/via-p2p`:
 
    ```bash
-   git tag v2.0.0-rc.1
-   git push origin v2.0.0-rc.1
+   git tag v1.2.0-rc.1
+   git push origin v1.2.0-rc.1
    ```
 
    The workflow publishes a pre-release with the desktop installers. `scripts/release-android.mjs --upload` takes
-   only `v<versionName>` (`v2.0.0`), so for the candidate build the APK without `--upload` and install it from
-   `release/android/v2.0.0/` by hand. Try at least two 2.0 devices on the same LAN, one of them Android, and a
-   desktop on each platform. For another round, fix the problem and tag `v2.0.0-rc.2`.
+   only `v<versionName>` (`v1.2.0`), so for the candidate build the APK without `--upload` and install it from
+   `release/android/v1.2.0/` by hand. Try at least two 1.2 devices on the same LAN, one of them Android, and a
+   desktop on each platform. For another round, fix the problem and tag `v1.2.0-rc.2`.
 3. **Final tag.** Tag the commit of the last good candidate and push it:
 
    ```bash
-   git tag v2.0.0 "v2.0.0-rc.1^{commit}"     # the last good candidate
-   git push origin v2.0.0
+   git tag v1.2.0 "v1.2.0-rc.1^{commit}"     # the last good candidate
+   git push origin v1.2.0
    ```
 
-   The workflow publishes the release as the latest one, with the `## [2.0.0]` notes.
+   The workflow publishes the release as the latest one, with the `## [1.2.0]` notes.
 4. **Android.** On the maintainer's computer, with the `VIA_KEYSTORE_*` variables set (section 4):
 
    ```bash
-   node scripts/release-android.mjs --upload v2.0.0
+   node scripts/release-android.mjs --upload v1.2.0
    ```
 
    Check that the certificate SHA-256 it prints is the one in `renderer/.well-known/assetlinks.json`.
@@ -225,5 +225,5 @@ release.
 
    It publishes the landing page (whose download buttons open the latest release), the web app, `install.sh` and
    `/.well-known/assetlinks.json`, which lets Android open `https://via-p2p.pages.dev/@nick` links in the app.
-   Afterwards, check that `curl -fsSL https://via-p2p.pages.dev/install.sh | sh` installs 2.0.0 on a Mac or Linux
+   Afterwards, check that `curl -fsSL https://via-p2p.pages.dev/install.sh | sh` installs 1.2.0 on a Mac or Linux
    machine.

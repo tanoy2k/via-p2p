@@ -2806,61 +2806,71 @@ const cameraState = {
   mode: 'photo', // 'photo' | 'video'
   quality: (() => { try { const q = localStorage.getItem('via_v2_cam_quality'); return q === '480p' ? '480p' : '720p'; } catch { return '720p'; } })(),
 };
-const callState = { active: false, minimized: false, callId: '', peerName: '', phase: 'idle', wasConnected: false, unscheduled: false, unscheduledName: '', stream: null, screenStream: null, remoteStream: null, pc: null, pendingIce: [], isCaller: false, muted: false, videoOn: false, swapped: false, mirrored: true, facingMode: 'user', seconds: 0, timer: null, ringTimeout: null, connectTimeout: null, reRingInterval: null, incoming: null };
-let pendingSaveContactName = '';
+const callState = { active: false, minimized: false, callId: '', peerName: '', phase: 'idle', wasConnected: false, unscheduled: false, caller: null, stream: null, screenStream: null, remoteStream: null, pc: null, pendingIce: [], isCaller: false, muted: false, videoOn: false, swapped: false, mirrored: true, facingMode: 'user', seconds: 0, timer: null, ringTimeout: null, connectTimeout: null, reRingInterval: null, incoming: null };
+let pendingSaveContactNick = '';
 
-function isKnownContact(name) {
-  const norm = String(name || '').trim().toLowerCase();
-  if (!norm) return true;
-  if (allowedCallerNames().some((x) => x.trim().toLowerCase() === norm)) return true;
-  return appState.peers.some(p => {
-    const pn = String(p.name || '').trim().toLowerCase();
-    const ph = String(p.handle || '').replace(/^@/, '').trim().toLowerCase();
-    return pn === norm || (ph && ph === norm);
-  });
+// Who calls is known only by a verified @nick (the ring's signature, checked by call.ring.verify), never by the name
+// the ring carries. caller = { nick, verified, peerId }.
+const myCallNick = () => String(appState.user?.handle || '').trim().toLowerCase().replace(/^@+/, '');
+// The caller's conversation: their '@nick' entry (the contact's verified nick), never a match on a name.
+function callerContact(caller) {
+  if (!caller?.verified || !caller.nick) return null;
+  const ids = new Set([caller.peerId, `@${caller.nick}`].filter(Boolean));
+  return appState.peers.find((p) => p.kind === 'person' && ids.has(p.id)) || null;
+}
+// A verified contact, or a device of my own account.
+function isKnownContact(caller) {
+  if (!caller?.verified || !caller.nick) return false;
+  return caller.nick === myCallNick() || Boolean(callerContact(caller));
 }
 
-function showSaveContactPrompt(name) {
-  const clean = String(name || '').trim();
-  if (!clean || isKnownContact(clean)) return;
-  pendingSaveContactName = clean;
+function showSaveContactPrompt(caller) {
+  // Only a verified @nick can be saved: an unverified ring names nobody.
+  if (!caller?.verified || !caller.nick || isKnownContact(caller)) return;
+  pendingSaveContactNick = caller.nick;
   const el = document.getElementById('v2-save-contact-prompt');
   if (!el) return;
   const ava = document.getElementById('v2-save-contact-ava');
   const title = document.getElementById('v2-save-contact-title');
-  if (ava) ava.textContent = clean.charAt(0).toUpperCase();
-  if (title) title.textContent = `¿Agendar a ${clean}?`;
+  if (ava) ava.textContent = caller.nick.charAt(0).toUpperCase();
+  if (title) title.textContent = `¿Agendar a @${caller.nick}?`;
   el.hidden = false;
 }
 
 function hideSaveContactPrompt() {
-  pendingSaveContactName = '';
+  pendingSaveContactNick = '';
   const el = document.getElementById('v2-save-contact-prompt');
   if (el) el.hidden = true;
 }
 
-// Callers that are not Vía contacts (e.g. the voice assistant) can be let through by name: their calls ring
-// even with 'solo contactos' on. Same strength as the filter itself (the caller's name is self-asserted until
-// calls run over authenticated sessions).
-function allowedCallerNames() {
-  try { const v = JSON.parse(localStorage.getItem('via_v2_call_allow') || '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; }
-}
-function saveUnscheduledContact(name) {
-  const clean = String(name || pendingSaveContactName || '').trim().slice(0, 80);
-  if (!clean) return;
-  if (!isKnownContact(clean)) {
-    const next = [clean, ...allowedCallerNames().filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 40);
-    try { localStorage.setItem('via_v2_call_allow', JSON.stringify(next)); } catch {}
-    // Drop an earlier invitation it left (from a call that was filtered).
-    const h = clean.replace(/^@+/, '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 32);
-    if (appState.contactInvitesIn?.some((x) => x.handle === h && x.status === 'pending')) {
-      appState.contactInvitesIn = appState.contactInvitesIn.filter((x) => !(x.handle === h && x.status === 'pending'));
-      saveContactInvitesToStorage();
-      updateChrome();
-    }
-  }
+// Agendar after a call: the verified caller becomes a real contact (person.add takes their devices from the
+// directory's signed map), shown in Contacts like anyone added by @nick. Without a core that can add people, an
+// invitation goes out instead.
+async function saveUnscheduledContact(nick) {
+  const clean = String(nick || pendingSaveContactNick || '').trim().toLowerCase().replace(/^@+/, '').replace(/[^a-z0-9._-]/g, '').slice(0, 32);
   hideSaveContactPrompt();
-  showToast(`Agendado: las llamadas de ${clean} te van a sonar`);
+  if (!clean) return;
+  // Drop an earlier invitation it left (from a call that was filtered).
+  if (appState.contactInvitesIn?.some((x) => x.handle === clean && x.status === 'pending')) {
+    appState.contactInvitesIn = appState.contactInvitesIn.filter((x) => !(x.handle === clean && x.status === 'pending'));
+    saveContactInvitesToStorage();
+    updateChrome();
+  }
+  try {
+    const r = appState.coreConnected && window.ViaCoreApi?.callCoreAction
+      ? await window.ViaCoreApi.callCoreAction('person.add', { nick: clean })
+      : { unsupported: true };
+    if (r?.unsupported) {
+      sendContactInvite(clean, 'Invitación enviada después de una llamada');
+      showToast(`Invitación enviada a @${clean}`);
+      return;
+    }
+    await tryLoadLiveState();
+    refreshLiveViews();
+    showToast(`@${clean} agendado en tus contactos`);
+  } catch (err) {
+    showToast(err?.message || `No se pudo agendar a @${clean}`);
+  }
 }
 let activeWebCallNotif = null;
 const RTC_ICE_SERVERS = [
@@ -3313,11 +3323,8 @@ function sendIncomingCallQuickReply(replyText, openAudioRecord = false) {
   const inc = callState.incoming ? { ...callState.incoming } : null;
   hideIncomingCallAlert();
   if (inc?.callId) sendCallSignal({ type: 'reject', callId: inc.callId });
-  const callerLower = String(inc?.callerName || '').trim().toLowerCase();
-  const targetPeer = appState.peers.find(p => p.kind === 'person' && (
-    String(p.name || '').trim().toLowerCase() === callerLower
-    || String(p.handle || '').replace(/^@/, '').toLowerCase() === callerLower
-  )) || appState.peers.find(p => p.id === appState.activePeerId) || appState.peers.find(p => p.kind === 'person');
+  // Only to the verified caller's own conversation: a name never picks a chat, and nobody else gets the reply.
+  const targetPeer = callerContact(inc?.caller);
   if (targetPeer) {
     appState.activePeerId = targetPeer.id;
     appState.tab = 'messages';
@@ -3347,21 +3354,64 @@ function sendIncomingCallQuickReply(replyText, openAudioRecord = false) {
   showToast(replyText ? 'Llamada rechazada' : 'Abrí un chat para responder con audio');
 }
 
-function showIncomingCallAlert(callerName, withVideo = false, callId = '') {
+// The ring's auth (docs/identity.md) is checked by the core against the caller's @nick: a stored contact or the
+// directory's signed map. Capped so a slow directory never holds the ring; not verified in time = "sin verificar".
+// No answer in time (or a core error) is not a failure: pending, and the next re-ring pulse asks again.
+const RING_VERIFY_MS = 1500;
+const verifyingRings = new Set();
+async function verifyIncomingCaller(msg) {
+  const unverified = { nick: '', verified: false, peerId: '' };
+  if (!msg?.auth || typeof msg.auth !== 'object' || !window.ViaCoreApi?.callCoreAction) return unverified;
+  const check = window.ViaCoreApi.callCoreAction('call.ring.verify', { auth: msg.auth, callId: String(msg.callId || ''), withVideo: Boolean(msg.withVideo) }, { noRetry: true }).catch(() => null);
+  const r = await Promise.race([check, new Promise((resolve) => setTimeout(() => resolve(null), RING_VERIFY_MS))]);
+  if (!r) return { ...unverified, pending: true };
+  const nick = String(r?.nick || '').trim().toLowerCase().replace(/^@+/, '');
+  return r?.verified === true && nick ? { nick, verified: true, peerId: String(r.peerId || '') } : unverified;
+}
+
+// Android's notification "Contestar" (WebAppActivity): the ring is verified before its bar shows, so the answer waits
+// for that call's bar, for a while. An empty id (an older caller) answers only a bar that is already up.
+const ACCEPT_WHEN_READY_MS = 15000;
+let acceptWhenReady = null; // { callId, until }
+function takeAcceptWhenReady(callId) {
+  const hit = Boolean(acceptWhenReady && acceptWhenReady.callId === callId && Date.now() < acceptWhenReady.until);
+  if (hit || (acceptWhenReady && Date.now() >= acceptWhenReady.until)) acceptWhenReady = null;
+  return hit;
+}
+window.__viaAcceptWhenReady = (callId) => {
+  const id = String(callId || '');
+  if (callState.incoming && !callState.active && (!id || callState.incoming.callId === id)) { acceptWhenReady = null; callCommand('accept'); return; }
+  acceptWhenReady = id ? { callId: id, until: Date.now() + ACCEPT_WHEN_READY_MS } : null;
+};
+
+// msg: the ring as it arrived ({ callerName, withVideo, callId, auth? }).
+async function showIncomingCallAlert(msg = {}) {
   if (callState.active) return;
-  const resolvedId = callId || `call_${Date.now()}`;
+  const callerName = String(msg.callerName || '').trim().slice(0, 80) || 'Contacto Vía';
+  const withVideo = Boolean(msg.withVideo);
+  const resolvedId = String(msg.callId || '') || `call_${Date.now()}`;
   // Deduplicate repeated re-ring pulses for the same callId; an ended call never rings again
   if (callState.incoming && callState.incoming.callId === resolvedId) return;
-  if (endedIncomingCalls.has(resolvedId)) return;
-  const unscheduled = !isKnownContact(callerName);
+  if (incomingCallEnded(resolvedId) || verifyingRings.has(resolvedId)) return;
+  verifyingRings.add(resolvedId);
+  let caller;
+  try { caller = await verifyIncomingCaller(msg); } finally { verifyingRings.delete(resolvedId); }
+  // While it was checked: a call started, this one rang already, or it was answered elsewhere or cancelled.
+  if (callState.active || callState.incoming?.callId === resolvedId || incomingCallEnded(resolvedId)) return;
+  const own = caller.verified && caller.nick === myCallNick();
+  const contact = own ? null : callerContact(caller);
+  const unscheduled = !isKnownContact(caller);
   if (unscheduled && appState.callsFromTrustedOnly === true) {
-    const cleanCaller = String(callerName || 'Nuevo contacto').trim();
-    const cleanHandle = cleanCaller.replace(/^@+/, '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 32) || 'contacto';
-    if (!(appState.contactInvitesIn || []).some(x => x.status === 'pending' && x.handle === cleanHandle)) {
+    // Not verified in time: no decline and no 5-minute block; the next re-ring pulse (2.5 s) asks again, against the
+    // directory copy this check leaves cached. Only a definite answer declines.
+    if (caller.pending) return;
+    endIncomingCall(resolvedId);
+    // A verified @nick that is not a contact leaves an invitation; an unverified ring names nobody: declined quietly.
+    if (caller.verified && !(appState.contactInvitesIn || []).some(x => x.status === 'pending' && x.handle === caller.nick)) {
       appState.contactInvitesIn = [{
         id: `cinv_call_${Date.now().toString(36)}`,
-        handle: cleanHandle,
-        name: cleanCaller,
+        handle: caller.nick,
+        name: `@${caller.nick}`,
         note: withVideo
           ? 'Intentó hacerte una videollamada · Aceptá para permitir llamadas'
           : 'Intentó llamarte por voz · Aceptá para permitir llamadas',
@@ -3372,20 +3422,27 @@ function showIncomingCallAlert(callerName, withVideo = false, callId = '') {
       updateChrome();
       if (appState.tab === 'nearby' || appState.tab === 'notifications') renderCurrentTab();
     }
-    if (resolvedId) sendCallSignal({ type: 'decline', callId: resolvedId, reason: 'trusted_contacts_only' });
+    sendCallSignal({ type: 'decline', callId: resolvedId, reason: 'trusted_contacts_only' });
     return;
   }
-  callState.incoming = { callerName, withVideo: Boolean(withVideo), unscheduled, callId: resolvedId };
+  // A contact rings as that contact; a verified stranger as @nick; anything else by the name it sent, unverified.
+  const label = own ? callerName : contact ? (contact.name || `@${caller.nick}`) : caller.verified ? `@${caller.nick}` : callerName;
+  callState.incoming = { callerName, label, caller, withVideo, unscheduled, callId: resolvedId };
   const bar = document.getElementById('v2-incoming-call');
   if (!bar) return;
-  document.getElementById('v2-inc-ava').textContent = (callerName || 'V').charAt(0).toUpperCase();
-  document.getElementById('v2-inc-peer').textContent = callerName || 'Contacto Vía';
+  document.getElementById('v2-inc-ava').textContent = (label || 'V').replace(/^@/, '').charAt(0).toUpperCase();
+  document.getElementById('v2-inc-peer').textContent = label;
   document.getElementById('v2-inc-sub').textContent = withVideo ? 'Videollamada entrante' : 'Llamada de voz entrante';
-  try { window.ViaAndroidApp?.ringIncoming?.(callerName || 'Contacto Vía', Boolean(withVideo), resolvedId); } catch {}
+  // Already answered from Android's notification while it was being verified: answer now, without ringing again.
+  if (takeAcceptWhenReady(resolvedId)) { bar.hidden = false; callCommand('accept'); return; }
+  try { window.ViaAndroidApp?.ringIncoming?.(label, withVideo, resolvedId); } catch {}
   const qrSheet = document.getElementById('v2-inc-qr-sheet');
   if (qrSheet) qrSheet.hidden = true;
   const unBadge = document.getElementById('v2-inc-unscheduled');
-  if (unBadge) unBadge.hidden = !unscheduled;
+  if (unBadge) {
+    unBadge.textContent = caller.verified ? 'verificado' : 'sin verificar';
+    unBadge.hidden = !unscheduled;
+  }
   bar.classList.remove('has-live-video');
   bar.hidden = false;
   startCallRingtone('incoming');
@@ -3393,17 +3450,18 @@ function showIncomingCallAlert(callerName, withVideo = false, callId = '') {
   incomingRingTimer = setTimeout(() => {
     if (!callState.incoming || callState.incoming.callId !== resolvedId || callState.active) return;
     hideIncomingCallAlert();
-    showToast(`Llamada perdida de ${callerName || 'Contacto Vía'}`);
+    showToast(`Llamada perdida de ${label}`);
   }, CALL_RING_IN_MS);
+  const shown = unscheduled ? `${label} · ${caller.verified ? 'verificado' : 'sin verificar'}` : label;
   try {
     if (window.viaDesktop?.notifyIncomingCall) {
       // The Mac/Windows floating card is the ring; the in-window copy stays only if the card could not open.
       bar.classList.add('is-quiet');
-      Promise.resolve(window.viaDesktop.notifyIncomingCall({ callerName: callerName || 'Contacto Vía', withVideo: Boolean(withVideo), callId: resolvedId }))
+      Promise.resolve(window.viaDesktop.notifyIncomingCall({ callerName: shown, withVideo, callId: resolvedId }))
         .then((r) => { if (!r?.card) bar.classList.remove('is-quiet'); }).catch(() => bar.classList.remove('is-quiet'));
     } else if (!window.ViaAndroidApp && typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.hidden) {
       if (activeWebCallNotif) { try { activeWebCallNotif.close(); } catch {} }
-      const n = new Notification(callerName || 'Contacto Vía', {
+      const n = new Notification(shown, {
         body: withVideo ? 'Videollamada entrante' : 'Llamada de voz entrante',
         tag: resolvedId,
         requireInteraction: true,
@@ -3421,8 +3479,11 @@ function showIncomingCallAlert(callerName, withVideo = false, callId = '') {
     }
   }
 }
-window.__viaNativeIncoming = (callerName, withVideo, callId) => {
-  showIncomingCallAlert(callerName, Boolean(withVideo), callId);
+// Android's native ring (CallService) hands over the ring it got, auth as raw JSON text: this screen verifies it.
+window.__viaNativeIncoming = (callerName, withVideo, callId, auth) => {
+  let parsed = null;
+  try { parsed = typeof auth === 'string' && auth ? JSON.parse(auth) : (auth && typeof auth === 'object' ? auth : null); } catch {}
+  void showIncomingCallAlert({ callerName, withVideo: Boolean(withVideo), callId, ...(parsed ? { auth: parsed } : {}) });
 };
 function handleViaUri(rawUri) {
   const uri = String(rawUri || '').trim();
@@ -3509,10 +3570,29 @@ window.__viaNativeRestore = () => {
 const CALL_RING_OUT_MS = 45000;
 const CALL_RING_IN_MS = 50000;
 let incomingRingTimer = null;
-const endedIncomingCalls = new Set();
+// An ended (or declined) incoming call never rings again, not even after a reload: kept 5 minutes.
+const ENDED_CALL_MS = 5 * 60000;
+const endedIncomingCalls = (() => {
+  try {
+    const now = Date.now();
+    const saved = JSON.parse(localStorage.getItem('via_v2_ended_calls') || '{}');
+    return new Map(Object.entries(saved && typeof saved === 'object' ? saved : {}).filter(([, at]) => now - Number(at) < ENDED_CALL_MS).map(([id, at]) => [id, Number(at)]));
+  } catch { return new Map(); }
+})();
+function incomingCallEnded(callId) {
+  const at = endedIncomingCalls.get(String(callId || ''));
+  return Boolean(at) && Date.now() - at < ENDED_CALL_MS;
+}
+function endIncomingCall(callId) {
+  if (!callId) return;
+  const now = Date.now();
+  endedIncomingCalls.set(String(callId), now);
+  for (const [id, at] of endedIncomingCalls) if (now - at >= ENDED_CALL_MS || endedIncomingCalls.size > 50) endedIncomingCalls.delete(id);
+  try { localStorage.setItem('via_v2_ended_calls', JSON.stringify(Object.fromEntries(endedIncomingCalls))); } catch {}
+}
 function hideIncomingCallAlert() {
   clearTimeout(incomingRingTimer); incomingRingTimer = null;
-  if (callState.incoming?.callId) { endedIncomingCalls.add(callState.incoming.callId); if (endedIncomingCalls.size > 50) endedIncomingCalls.delete(endedIncomingCalls.values().next().value); }
+  if (callState.incoming?.callId) endIncomingCall(callState.incoming.callId);
   callState.incoming = null;
   stopIncomingVideoPreview();
   stopCallRingtone();
@@ -3531,7 +3611,10 @@ function hideIncomingCallAlert() {
 function handleCallSignalMessage(msg) {
   if (!msg || typeof msg !== 'object') return;
   if (msg.type === 'ring' && !callState.active) {
-    showIncomingCallAlert(msg.callerName || 'Contacto Vía', Boolean(msg.withVideo), msg.callId);
+    void showIncomingCallAlert(msg);
+  } else if ((msg.type === 'answer' || msg.type === 'cancel') && msg.callId && verifyingRings.has(msg.callId)) {
+    // Answered on another of my devices, or cancelled, while this ring was still being checked.
+    endIncomingCall(msg.callId);
   } else if (msg.type === 'answer' && callState.incoming && !callState.active && msg.callId && callState.incoming.callId === msg.callId) {
     // Another of my devices answered: stop ringing here, quietly.
     hideIncomingCallAlert();
@@ -4332,13 +4415,14 @@ function stopCallSession() {
   clearTimeout(callState.lostTimer);
   callState.connectedAt = 0;
   setTimeout(reportCallState, 0); // after the session is torn down: tells the OS surfaces the call ended
+  // Agendar is offered only for a verified @nick that is not a contact yet.
   const shouldPromptSave = Boolean(
     callState.wasConnected &&
     callState.unscheduled &&
-    callState.unscheduledName &&
-    !isKnownContact(callState.unscheduledName)
+    callState.caller?.verified &&
+    !isKnownContact(callState.caller)
   );
-  const nameToSave = callState.unscheduledName;
+  const callerToSave = callState.caller;
   stopCallRingtone();
   document.body.classList.remove('is-call-pip', 'is-call-pip-desktop');
   document.getElementById('v2-call-dialog')?.classList.remove('is-call-pip');
@@ -4366,7 +4450,7 @@ function stopCallSession() {
   callState.phase = 'idle';
   callState.wasConnected = false;
   callState.unscheduled = false;
-  callState.unscheduledName = '';
+  callState.caller = null;
   const callUnBadge = document.getElementById('v2-call-unscheduled');
   if (callUnBadge) callUnBadge.hidden = true;
   try { window.ViaAndroidApp?.setOutgoingCallId?.(''); } catch {}
@@ -4384,7 +4468,30 @@ function stopCallSession() {
   if (ra) { ra.srcObject = null; }
   syncCallBarUi();
   if (shouldPromptSave) {
-    setTimeout(() => showSaveContactPrompt(nameToSave), 260);
+    setTimeout(() => showSaveContactPrompt(callerToSave), 260);
+  }
+}
+
+// Android rings natively before this screen is up (CallService): it reads "solo contactos" from its own preferences.
+function mirrorCallsContactsOnly() {
+  if (!window.viaAndroidCore || !window.ViaCoreApi?.callCoreAction) return;
+  window.ViaCoreApi.callCoreAction('preferences.calls-contacts-only', { enabled: appState.callsFromTrustedOnly === true }, { noRetry: true }).catch(() => {});
+}
+
+// The ring goes to this account's room (getSignalRoom), so the callee is my own @nick. If signing fails or takes too
+// long, the ring goes out unsigned, as older versions sent it.
+async function signCallRing(callId, withVideo) {
+  const calleeNick = myCallNick();
+  if (!calleeNick || !window.ViaCoreApi?.callCoreAction) return null;
+  try {
+    const r = await Promise.race([
+      window.ViaCoreApi.callCoreAction('call.ring.sign', { callId, calleeNick, withVideo: Boolean(withVideo) }, { noRetry: true }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+    ]);
+    if (r?.v !== 1 || !r.nick || !r.key || !r.sig) return null;
+    return { v: 1, nick: r.nick, ...(r.account ? { account: r.account } : {}), key: r.key, alg: r.alg, ts: r.ts, sig: r.sig };
+  } catch {
+    return null;
   }
 }
 
@@ -4406,10 +4513,13 @@ async function startPeerCall(withVideo = false, isAnswering = false, opts = {}) 
   callState.isCaller = !isAnswering;
   callState.peerName = peerLabel;
   callState.wasConnected = false;
-  callState.unscheduled = Boolean(isAnswering && (opts.unscheduled ?? !isKnownContact(peerLabel)));
-  callState.unscheduledName = callState.unscheduled ? peerLabel : '';
+  callState.caller = isAnswering ? (opts.caller || null) : null;
+  callState.unscheduled = Boolean(isAnswering && (opts.unscheduled ?? !isKnownContact(callState.caller)));
   const callUnBadge = document.getElementById('v2-call-unscheduled');
-  if (callUnBadge) callUnBadge.hidden = !callState.unscheduled;
+  if (callUnBadge) {
+    callUnBadge.textContent = callState.caller?.verified ? 'verificado' : 'sin verificar';
+    callUnBadge.hidden = !callState.unscheduled;
+  }
   if (!isAnswering) {
     try { window.ViaAndroidApp?.setOutgoingCallId?.(callId); } catch {}
     if (!window.ViaAndroidApp && !window.viaDesktop && typeof Notification !== 'undefined' && Notification.permission === 'default') {
@@ -4437,7 +4547,11 @@ async function startPeerCall(withVideo = false, isAnswering = false, opts = {}) 
   syncCallBarUi();
 
   if (!isAnswering) {
+    // callerName, withVideo and callId stay for older screens; auth is this device's signature over who calls whom.
     const ringPayload = { type: 'ring', callerName: getLocalDeviceLabel(), withVideo, callId };
+    const auth = await signCallRing(callId, withVideo);
+    if (auth) ringPayload.auth = auth;
+    if (!callState.active || callState.callId !== callId) return;
     sendCallSignal(ringPayload);
     clearInterval(callState.reRingInterval);
     callState.reRingInterval = setInterval(() => {
@@ -6269,7 +6383,7 @@ function relayEnvLine() {
 
 // The app version the settings show. It must equal package.json's version (test/app-version.test.js checks it): the
 // Android and web cores do not report one.
-const VIA_APP_VERSION = '2.0.0';
+const VIA_APP_VERSION = '1.2.0';
 
 function renderSettings() {
   const main = document.querySelector('#v2-main');
@@ -6323,7 +6437,6 @@ function renderSettings() {
           </div>
           ${appState.coreConnected && !window.viaBrowserCore?.active ? `<div class="v2-setting-line"><div><strong>Mensajes de personas nuevas</strong><small>${appState.allowAnonymous !== false ? 'Activado · Quien tenga tu @nick puede escribirte por primera vez a través del relay de Vía; el contenido va cifrado de extremo a extremo.' : 'Desactivado · El relay solo te entrega mensajes de tus contactos y tus equipos vinculados.'}</small></div>${tog(appState.allowAnonymous !== false, 'toggle-anonymous')}</div>` : ''}
           <div class="v2-setting-line"><div><strong>Llamadas de voz y video solo de contactos</strong><small>${appState.callsFromTrustedOnly === true ? 'Activado · Sólo te suenan las llamadas de tus contactos; las demás llegan como solicitud, sin sonar.' : 'Desactivado · Cualquier persona que sepa tu @apodo puede llamarte.'}</small></div>${tog(appState.callsFromTrustedOnly === true, 'toggle-calls-trusted-only')}</div>
-          ${allowedCallerNames().map((n) => `<div class="v2-setting-line"><div><strong>${esc(n)}</strong><small>Agendado para llamarte · Te suena aunque no sea un contacto de Vía.</small></div><button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-action="remove-allowed-caller" data-v2-name="${esc(n)}">Quitar</button></div>`).join('')}
           ${batteryLine()}
           <div class="v2-setting-line"><div><strong>Pasaporte QR</strong><small>Mostrá tu código para vincular dispositivos.</small></div><button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-action="open-invite">Ver QR</button></div>
           <div class="v2-setting-line"><div><strong>Sesión y cuenta</strong><small>Cambiá de @nick o cerrá sesión en este equipo.</small></div><button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-action="switch-account">Cambiar</button></div>
@@ -15849,7 +15962,7 @@ document.addEventListener('click', ev => {
     if (callCmd === 'accept-incoming') {
       const inc = callState.incoming ? { ...callState.incoming } : null;
       hideIncomingCallAlert();
-      startPeerCall(Boolean(inc?.withVideo), true, { callId: inc?.callId, callerName: inc?.callerName, unscheduled: Boolean(inc?.unscheduled) });
+      startPeerCall(Boolean(inc?.withVideo), true, { callId: inc?.callId, callerName: inc?.label || inc?.callerName, caller: inc?.caller || null, unscheduled: Boolean(inc?.unscheduled) });
     } else if (callCmd === 'quick-reply-toggle') {
       const sheet = document.getElementById('v2-inc-qr-sheet');
       const trig = document.getElementById('v2-inc-msg-trigger');
@@ -16911,11 +17024,6 @@ document.addEventListener('click', ev => {
     spawnViaSparks(document.querySelector('#v2-bell-btn'), { count: 8, spread: 34 });
     if (typeof triggerHaptic === 'function') triggerHaptic(12);
     renderCurrentTab();
-  } else if (act === 'remove-allowed-caller') {
-    const name = String(t.closest('[data-v2-name]')?.dataset.v2Name || '');
-    try { localStorage.setItem('via_v2_call_allow', JSON.stringify(allowedCallerNames().filter((x) => x !== name))); } catch {}
-    showToast(`${name} ya no puede llamarte si no es un contacto`);
-    renderCurrentTab();
   } else if (act === 'save-unscheduled-contact') {
     saveUnscheduledContact();
   } else if (act === 'dismiss-save-contact') {
@@ -17062,6 +17170,7 @@ document.addEventListener('click', ev => {
   } else if (act === 'toggle-calls-trusted-only') {
     appState.callsFromTrustedOnly = appState.callsFromTrustedOnly !== true;
     try { localStorage.setItem('via_v2_calls_trusted_only', appState.callsFromTrustedOnly ? '1' : '0'); } catch {}
+    mirrorCallsContactsOnly();
     renderSettings();
     showToast(appState.callsFromTrustedOnly
       ? 'Llamadas de voz y video: solo contactos de confianza'
@@ -18341,13 +18450,15 @@ document.addEventListener('keydown', ev => {
     const savedFs = localStorage.getItem('via_v2_ql_fs');
     appState.quicklookFullscreen = savedFs === '1';
     // The old "Celular vinculado" and "Quién puede encontrarte" controls kept a phone number and a mode here that
-    // nothing used: drop whatever they stored.
+    // nothing used, and earlier builds kept callers saved by name (now a saved caller is a real contact): drop them.
     for (const k of Object.keys(localStorage)) {
       if (k.startsWith('via_v2_linked_phone_') || k === 'via_v2_discovery_mode') localStorage.removeItem(k);
     }
+    localStorage.removeItem('via_v2_call_allow');
     const savedTrustedCalls = localStorage.getItem('via_v2_calls_trusted_only');
     // Off unless the person turned it on: anyone who knows your @nick can call.
     appState.callsFromTrustedOnly = savedTrustedCalls === '1';
+    mirrorCallsContactsOnly();
     setTimeout(syncBatteryBanner, 1500);
     const hKey = String(appState.user?.handle || 'local').toLowerCase();
     loadContactInvitesFromStorage();

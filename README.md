@@ -35,12 +35,12 @@ permissions and decisions you approve from any device.
 
 ## Status
 
-Vía is **beta software**, version 2.0 included: protocols, storage formats and APIs can still change, and you should
+Vía is **beta software**, version 1.2 included: protocols, storage formats and APIs can still change, and you should
 not rely on it where a security failure would hurt someone.
 
 - **Not audited.** No third party has reviewed the code or the cryptography.
 - **Desktop builds are not code-signed.** macOS and Windows will warn about an unidentified developer.
-- **2.0 and 1.0.x do not see each other on the local network.** Update all your devices together, and reinstall the
+- **1.2 and 1.0.x do not see each other on the local network.** Update all your devices together, and reinstall the
   Android app once (see [Android](#android)). What changed is in the [changelog](CHANGELOG.md).
 - **The interface is mostly in Spanish.** The documentation is in English; this README is also
   [in Spanish](README.es.md).
@@ -108,9 +108,9 @@ Releases are built for Apple Silicon only. Because the app is not signed, open i
 # Install script: .deb through apt on Debian/Ubuntu, otherwise the .tar.gz into ~/.local
 curl -fsSL https://via-p2p.pages.dev/install.sh | sh
 
-# Or the .deb directly (Debian/Ubuntu); replace 2.0.0 with the latest version
-curl -fsSLO https://github.com/tanoy2k/via-p2p/releases/latest/download/Via-2.0.0-linux-amd64.deb
-sudo apt install ./Via-2.0.0-linux-amd64.deb
+# Or the .deb directly (Debian/Ubuntu); replace 1.2.0 with the latest version
+curl -fsSLO https://github.com/tanoy2k/via-p2p/releases/latest/download/Via-1.2.0-linux-amd64.deb
+sudo apt install ./Via-1.2.0-linux-amd64.deb
 ```
 
 Vía stores its keys in the Secret Service keyring (`secret-tool`); without a working keyring it refuses to start
@@ -128,7 +128,7 @@ first transfer.
 Download `Via-<version>-android.apk` from the [latest release](https://github.com/tanoy2k/via-p2p/releases/latest),
 check it against its `.sha256`, and install it (you need to allow installs from your browser or file manager).
 Release APKs are signed with the project's release key. Vía 1.0.x APKs were signed with a debug key, so Android will
-not install 2.0 over them: uninstall 1.0.x first. That deletes what the phone keeps (chats, contacts and its device
+not install 1.2 over them: uninstall 1.0.x first. That deletes what the phone keeps (chats, contacts and its device
 key), so link it to your other devices again afterwards.
 
 ### Web

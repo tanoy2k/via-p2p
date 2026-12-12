@@ -18,7 +18,7 @@ import QRCode from 'qrcode';
 import { fileURLToPath } from 'node:url';
 import { createAccount, deviceEntry, signDeviceMap, signClaim, signMigration, wrapAccountKey, unwrapAccountKey } from './account.js';
 import { verifyDeviceMap } from './account-map.js';
-import { deviceIn, spkiB64 } from './account-map.js';
+import { cleanNick, deviceIn, ringMessage, spkiB64, verifyRing } from './account-map.js';
 import { DeviceSync } from './device-sync.js';
 import { Mailbox } from './mailbox.js';
 import { Groups } from './groups.js';
@@ -714,6 +714,47 @@ export class ViaCore extends EventEmitter {
     } catch { return false; }
   }
 
+  // Call rings (docs/identity.md): this device's key signs who calls whom, so the callee can show a verified @nick.
+  signRing({ callId, calleeNick, withVideo } = {}) {
+    const nick = cleanNick(this.state.chatIdentity?.handle), callee = cleanNick(calleeNick);
+    if (!nick) fail('Elegí tu @apodo antes de llamar.');
+    if (!callee || typeof callId !== 'string' || !callId || callId.length > 128) fail('Llamada inválida.');
+    const ts = Date.now();
+    const sig = crypto.sign(null, Buffer.from(ringMessage({ callId, calleeNick: callee, callerNick: nick, ts, withVideo })), this.identity.private.signingKey).toString('base64');
+    const account = this.identity.private.account?.account;
+    return { v: 1, nick, ...(account ? { account: spkiB64(account) } : {}), key: spkiB64(this.me.publicKey), alg: 'ed25519', ts, sig };
+  }
+  // The callee's side: the ring's @nick counts only when its signature checks against a stored contact of that @nick
+  // or the directory's signed map (cached 10 minutes; fetched again once when the key is not in the cached copy).
+  async verifyRing({ auth, callId, withVideo } = {}) {
+    const me = cleanNick(this.state.chatIdentity?.handle), nick = cleanNick(auth?.nick);
+    if (!me || !nick || typeof callId !== 'string' || !callId) return { verified: false };
+    const opts = { callId, calleeNick: me, withVideo: Boolean(withVideo) };
+    const verified = () => ({ verified: true, nick, ...(this.chat.devicesOf(`@${nick}`).length ? { peerId: `@${nick}` } : {}) });
+    const sameKey = p => { try { return spkiB64(p.publicKey) === spkiB64(auth.key); } catch { return false; } };
+    const stored = this.state.peers.find(p => p.via?.nick === nick && sameKey(p));
+    if (stored && (await verifyRing(auth, { ...opts, entry: { nick, publicKey: stored.publicKey } })).ok) return verified();
+    let { entry, cached } = await this.ringDirectoryEntry(nick);
+    let r = await verifyRing(auth, { ...opts, entry });
+    if (!r.ok && r.reason === 'unknown-key' && cached) {
+      ({ entry } = await this.ringDirectoryEntry(nick, true));
+      r = await verifyRing(auth, { ...opts, entry });
+    }
+    return r.ok ? verified() : { verified: false };
+  }
+  async ringDirectoryEntry(nick, refresh = false) {
+    this.ringEntries ||= new Map();
+    const hit = this.ringEntries.get(nick);
+    if (!refresh && hit && Date.now() - hit.at < 10 * 60000) return { entry: hit.entry, cached: true };
+    const cfg = this.remoteChat?.settings?.();
+    if (!cfg?.endpoint || !cfg?.accessKey) return { entry: null };
+    try {
+      const res = await fetch(`${cfg.endpoint.replace(/\/+$/, '')}/v1/web/directory?nick=${encodeURIComponent(nick)}`, { headers: { authorization: `Bearer ${cfg.accessKey}` }, signal: AbortSignal.timeout(8000) });
+      const entry = res.ok ? (await res.json().catch(() => ({})))?.user || null : null;
+      if (entry) { this.ringEntries.set(nick, { entry, at: Date.now() }); if (this.ringEntries.size > 200) this.ringEntries.delete(this.ringEntries.keys().next().value); }
+      return { entry };
+    } catch { return { entry: null }; }
+  }
   // A contact by @nick: every device of their signed map that can hold sessions (Ed25519), or the single key of an
   // older unverified entry. Used when another of my devices tells me about a contact (docs/sync.md contact.put).
   async addPersonFromDirectory(nick) {

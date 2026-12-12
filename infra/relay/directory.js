@@ -1,9 +1,9 @@
 // @nick directory (docs/identity.md). Pure logic over a { get, put } store so it is testable outside Workers.
 // Rules: first come with a valid signature; afterwards only the same account (or, for legacy entries, the same
 // key) can change it. Nothing the client merely *declares* (like the old `secured` flag) grants ownership.
-import { cleanNick, claimMessage, deviceIn, keyId, migrateMessage, spkiB64, verifyDeviceMap, verifySig } from '../../core/account-map.js';
+import { CLOCK_SKEW_MS, cleanNick, claimMessage, deviceSignedBy, keyId, migrateMessage, spkiB64, verifyAny, verifyDeviceMap, verifySig } from '../../core/account-map.js';
 
-export const CLOCK_SKEW_MS = 5 * 60_000;
+export { CLOCK_SKEW_MS, deviceSignedBy };
 export const LEGACY_ABANDON_MS = 180 * 24 * 3600_000;
 const MAX_RECOVERY_BYTES = 4096;
 
@@ -11,10 +11,6 @@ const err = (status, error) => ({ status, body: { error } });
 const ok = (body) => ({ status: 200, body: { ok: true, ...body } });
 const str = (v, n) => String(v || '').trim().slice(0, n);
 const fresh = (ts, now) => Number.isFinite(Number(ts)) && Math.abs(now - Number(ts)) <= CLOCK_SKEW_MS;
-
-async function verifyAny(key, sig, message) {
-  return (await verifySig(key, 'ed25519', sig, message)) || (await verifySig(key, 'p256', sig, message));
-}
 
 function validRecovery(r, accountId) {
   if (!r) return null;
@@ -198,19 +194,6 @@ export async function recoveryFor(store, rawNick, code, now = Date.now(), ip = '
   }
   await byNick.success(); await byIp?.success();
   return ok({ nick, accountId: entry.accountId, account: entry.account, recovery: entry.recovery, signed: entry.signed });
-}
-
-// Proof that a request comes from a device of that nick: its key is the legacy one or is in the account map.
-export async function deviceSignedBy(entry, { publicKey, ts, sig } = {}, message, now = Date.now()) {
-  if (!entry || !publicKey || !sig || !fresh(ts, now)) return false;
-  let key;
-  try { key = spkiB64(publicKey); } catch { return false; }
-  if (entry.accountId) {
-    const d = deviceIn(entry.signed?.map, key);
-    return Boolean(d) && verifySig(d.key, d.alg, sig, message);
-  }
-  if (!entry.publicKey || spkiB64(entry.publicKey) !== key) return false;
-  return verifyAny(key, sig, message);
 }
 
 export { keyId };

@@ -97,7 +97,7 @@ test('contribution gate: DCO sign-off must match the commit author e-mail', () =
 test('contribution gate: forbidden paths and binary files', () => {
   for (const filename of ['.github/workflows/ci.yml', '.github/agent-contrib.json', 'package-lock.json',
     'infra/relay/package-lock.json', 'skills-lock.json', 'vendor/cloudflared/LICENSE', 'release/v1/notes.md',
-    'release/v2.0.0/Via.dmg', 'certs/server.pem', 'id_ed25519.key', '.env', 'app/.env.local', '.GitHub/workflows/x.yml', '.github/workflows/a\nb.yml']) {
+    'release/v1.2.0/Via.dmg', 'certs/server.pem', 'id_ed25519.key', '.env', 'app/.env.local', '.GitHub/workflows/x.yml', '.github/workflows/a\nb.yml']) {
     assert.ok(rules(run({ files: [file({ filename })] })).includes('forbidden-path'), filename);
   }
   assert.ok(rules(run({ files: [file({ filename: '.github/CODEOWNERS', status: 'removed', patch: '@@ -1 +0,0 @@\n-x' })] })).includes('forbidden-path'), 'deleting counts');

@@ -152,6 +152,27 @@ try {
       await beto.action('person.add', { nick: carla.nick });
       await carla.action('person.add', { nick: beto.nick });
     });
+    // Calls carry the caller's signed @nick (docs/identity.md "Who is calling"): carla's ring verifies for ana only,
+    // and "Agendar" (person.add) makes carla a real contact of ana.
+    await scenario('llamadas: timbre firmado se verifica y Agendar crea el contacto', async () => {
+      // Profiles are kept between runs: start each run with carla not yet in ana's contacts, so Agendar has to add her.
+      ana.state.peers = ana.state.peers.filter(p => ana.chat.isOwn(p) || ana.chat.nickOf(p) !== carla.nick);
+      if (ana.chat.devicesOf(`@${carla.nick}`).length) throw Error('carla sigue en los contactos de ana');
+      const callId = `call_eval_${Date.now()}`;
+      const auth = await carla.action('call.ring.sign', { callId, calleeNick: ana.nick, withVideo: false });
+      if (auth?.nick !== carla.nick || !auth.sig) throw Error('carla no firmó el timbre');
+      const seen = await ana.action('call.ring.verify', { auth, callId, withVideo: false });
+      if (!seen.verified || seen.nick !== carla.nick || seen.peerId) throw Error(`ana no verificó el timbre de carla: ${JSON.stringify(seen)}`);
+      await ana.action('person.add', { nick: seen.nick });
+      if (!ana.chat.devicesOf(`@${carla.nick}`).length) throw Error('Agendar no creó el contacto');
+      const known = await ana.action('call.ring.verify', { auth, callId, withVideo: false });
+      if (known.peerId !== `@${carla.nick}`) throw Error('el contacto agendado no se reconoce en el timbre');
+      const reaimed = await beto.action('call.ring.verify', { auth, callId, withVideo: false });
+      if (reaimed.verified) throw Error('el timbre para ana se verificó en beto');
+      const bare = await ana.action('call.ring.verify', { callId, withVideo: false });
+      if (bare.verified) throw Error('un timbre sin firma se verificó');
+      return { devices: ana.chat.devicesOf(`@${carla.nick}`).length };
+    });
     await scenario('mensajes: ana le escribe a beto y llega', async () => {
       const text = `hola beto ${crypto.randomBytes(3).toString('hex')}`;
       await ana.action('chat.send', { peerId: `@${beto.nick}`, text });

@@ -3,7 +3,7 @@ android {
     namespace 'app.via.android'
     compileSdk 36
     defaultConfig {
-        applicationId 'app.via'; minSdk 29; targetSdk 36; versionCode 200; versionName '2.0.0'
+        applicationId 'app.via'; minSdk 29; targetSdk 36; versionCode 202; versionName '1.2.0'
         // The Vía network of this build (docs/test-network.md): read by Network.java.
         buildConfigField "String", "NETWORK", '"production"'
     }

@@ -25,6 +25,10 @@ public final class Harness {
       case "sign": return AccountCrypto.sign(AccountCrypto.fromPkcs8(q.getString("privateKey")), q.getString("message"));
       case "verifySig": return AccountCrypto.verifySig(q.getString("key"), q.getString("alg"), q.getString("sig"), q.getString("message"));
       case "spki": return AccountCrypto.spkiOf(AccountCrypto.fromPkcs8(q.getString("privateKey")));
+      case "unverifiedLabel": return CallLabels.unverified(q.optString("name", null));
+      case "ringMessage": return AccountCrypto.ringMessage(q.getString("callId"), q.getString("calleeNick"), q.getString("callerNick"), q.getLong("ts"), q.getBoolean("withVideo"));
+      case "signRing": return AccountCrypto.signRing(AccountCrypto.fromPkcs8(q.getString("privateKey")), q.optString("account"), q.getString("nick"), q.getString("callId"), q.getString("calleeNick"), q.getBoolean("withVideo"), q.getLong("ts"));
+      case "verifyRing": return AccountCrypto.verifyRing(q.optJSONObject("auth"), q.getString("callId"), q.getString("calleeNick"), q.getBoolean("withVideo"), q.optJSONObject("entry"), q.getLong("now"));
       default: throw new IllegalArgumentException("cmd");
     }
   }

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing release tag to build and publish (e.g. v2.0.0 or v2.0.0-rc.1)'
+        description: 'Existing release tag to build and publish (e.g. v1.2.0 or v1.2.0-rc.1)'
         required: true
         type: string
 
@@ -54,7 +54,7 @@ jobs:
             echo "::error::Tag ${TAG} does not exist in this repository. Push the tag first."
             exit 1
           fi
-          # The tag names the version it builds: v2.0.0 and v2.0.0-rc.1 both need "version": "2.0.0" in the tagged
+          # The tag names the version it builds: v1.2.0 and v1.2.0-rc.1 both need "version": "1.2.0" in the tagged
           # package.json (the installers take their file names and the app its version from it).
           VERSION="${TAG#v}"
           BASE="${VERSION%%-*}"
@@ -74,7 +74,7 @@ jobs:
           BASE: ${{ steps.meta.outputs.base }}
         run: |
           set -euo pipefail
-          # A pre-release (v2.0.0-rc.1) uses its own section if there is one, otherwise the one of its version (2.0.0).
+          # A pre-release (v1.2.0-rc.1) uses its own section if there is one, otherwise the one of its version (1.2.0).
           for v in "$VER" "$BASE"; do
             git show "refs/tags/${TAG}:CHANGELOG.md" 2>/dev/null | awk -v ver="$v" '
               index($0, "## [" ver "]") == 1 { found=1; print; next }
