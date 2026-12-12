@@ -143,17 +143,17 @@
     }
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@peculiar/x509": "^2.2.0",
-    "otpauth": "9.5.2",
+    "otpauth": "9.6.0",
     "qrcode": "1.5.4",
     "reflect-metadata": "^0.2.2",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@noble/post-quantum": "^0.8.0",
-    "electron": "45.0.0",
-    "electron-builder": "26.15.3",
+    "electron": "45.6.2",
+    "electron-builder": "26.18.0",
     "esbuild": "^0.28.2"
   },
   "overrides": {
