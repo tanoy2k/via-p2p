@@ -4479,7 +4479,7 @@ function mirrorCallsContactsOnly() {
 }
 
 // The ring goes to this account's room (getSignalRoom), so the callee is my own @nick. If signing fails or takes too
-// long, the ring goes out unsigned, as 2.0.0 sent it.
+// long, the ring goes out unsigned, as older versions sent it.
 async function signCallRing(callId, withVideo) {
   const calleeNick = myCallNick();
   if (!calleeNick || !window.ViaCoreApi?.callCoreAction) return null;
@@ -4547,7 +4547,7 @@ async function startPeerCall(withVideo = false, isAnswering = false, opts = {}) 
   syncCallBarUi();
 
   if (!isAnswering) {
-    // callerName, withVideo and callId stay for 2.0.0 screens; auth is this device's signature over who calls whom.
+    // callerName, withVideo and callId stay for older screens; auth is this device's signature over who calls whom.
     const ringPayload = { type: 'ring', callerName: getLocalDeviceLabel(), withVideo, callId };
     const auth = await signCallRing(callId, withVideo);
     if (auth) ringPayload.auth = auth;
@@ -6383,7 +6383,7 @@ function relayEnvLine() {
 
 // The app version the settings show. It must equal package.json's version (test/app-version.test.js checks it): the
 // Android and web cores do not report one.
-const VIA_APP_VERSION = '2.0.1';
+const VIA_APP_VERSION = '1.2.0';
 
 function renderSettings() {
   const main = document.querySelector('#v2-main');
@@ -18450,7 +18450,7 @@ document.addEventListener('keydown', ev => {
     const savedFs = localStorage.getItem('via_v2_ql_fs');
     appState.quicklookFullscreen = savedFs === '1';
     // The old "Celular vinculado" and "Quién puede encontrarte" controls kept a phone number and a mode here that
-    // nothing used, and 2.0.0 kept callers saved by name (now a saved caller is a real contact): drop them.
+    // nothing used, and earlier builds kept callers saved by name (now a saved caller is a real contact): drop them.
     for (const k of Object.keys(localStorage)) {
       if (k.startsWith('via_v2_linked_phone_') || k === 'via_v2_discovery_mode') localStorage.removeItem(k);
     }

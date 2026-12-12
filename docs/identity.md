@@ -178,7 +178,7 @@ home. The 70 km list carries no distance and no position.
 
 ## Who is calling
 
-A call ring keeps the fields 2.0.0 reads (`callerName`, a device label anyone can type; `withVideo`; `callId`) and adds
+A call ring keeps the fields older versions read (`callerName`, a device label anyone can type; `withVideo`; `callId`) and adds
 `auth: { v: 1, nick, account, key, alg, ts, sig }`: the caller's `@nick`, its account key (left out by older
 single-key entries), the calling device's key and a signature by that **device** key (never the account key) over
 `"via-call-ring-v1\n" + canonical({ callId, calleeNick, callerNick, ts, withVideo })`.

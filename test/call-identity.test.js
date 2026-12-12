@@ -205,7 +205,7 @@ const fnBody = (src, signature) => {
 
 test('v2: callers are known only by a verified @nick, and the name allow-list is gone', () => {
   const v2 = fs.readFileSync('renderer/v2/v2.js', 'utf8');
-  // What 2.0.0 stored is deleted once; nothing reads or writes it any more.
+  // What earlier builds stored is deleted once; nothing reads or writes it any more.
   assert.equal(v2.split('via_v2_call_allow').length - 1, 1);
   assert.match(v2, /localStorage\.removeItem\('via_v2_call_allow'\);/);
   assert.doesNotMatch(v2, /allowedCallerNames|remove-allowed-caller/);

@@ -302,7 +302,7 @@ export default {
       ];
       const currentMessages = Array.isArray(synced?.messages) ? synced.messages : [];
       return new Response(JSON.stringify({
-        appVersion: '2.0.1',
+        appVersion: '1.2.0',
         identity: {
           public: { name: identity.person, id: 'web-' + identity.handle }
         },

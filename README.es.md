@@ -35,13 +35,13 @@ por MCP o por una CLI, con permisos acotados y decisiones que aprobás desde cua
 
 ## Estado
 
-Vía es **software en beta**, también en la versión 2.0: los protocolos, los formatos de guardado y las APIs todavía
+Vía es **software en beta**, también en la versión 1.2: los protocolos, los formatos de guardado y las APIs todavía
 pueden cambiar. No lo uses donde una falla de seguridad pueda lastimar a alguien.
 
 - **Sin auditoría.** Nadie de afuera revisó todavía el código ni la criptografía.
 - **Los instaladores de escritorio no están firmados.** macOS y Windows te van a avisar que el desarrollador no está
   identificado.
-- **La 2.0 y la 1.0.x no se ven en la red local.** Actualizá todos tus equipos juntos y reinstalá una vez la app de
+- **La 1.2 y la 1.0.x no se ven en la red local.** Actualizá todos tus equipos juntos y reinstalá una vez la app de
   Android (mirá [Android](#android)). Los cambios están en el [registro de cambios](CHANGELOG.md).
 - **La interfaz está casi toda en castellano.** La documentación está en inglés.
 
@@ -108,9 +108,9 @@ Las versiones se compilan solo para Apple Silicon. Como la app no está firmada,
 # Script: el .deb con apt en Debian/Ubuntu; si no, el .tar.gz en ~/.local
 curl -fsSL https://via-p2p.pages.dev/install.sh | sh
 
-# O el .deb directo (Debian/Ubuntu); cambiá 2.0.0 por la última versión
-curl -fsSLO https://github.com/tanoy2k/via-p2p/releases/latest/download/Via-2.0.0-linux-amd64.deb
-sudo apt install ./Via-2.0.0-linux-amd64.deb
+# O el .deb directo (Debian/Ubuntu); cambiá 1.2.0 por la última versión
+curl -fsSLO https://github.com/tanoy2k/via-p2p/releases/latest/download/Via-1.2.0-linux-amd64.deb
+sudo apt install ./Via-1.2.0-linux-amd64.deb
 ```
 
 Vía guarda sus claves en el llavero del sistema (Secret Service, con `secret-tool`). Si no hay un llavero andando, no
@@ -128,7 +128,7 @@ tenés el firewall y una primera transferencia paso a paso.
 Bajá `Via-<versión>-android.apk` de la [última versión](https://github.com/tanoy2k/via-p2p/releases/latest),
 verificalo con su `.sha256` e instalalo (tenés que permitir instalaciones desde el navegador o el administrador de
 archivos). Los APK publicados están firmados con la clave de versiones del proyecto. Los APK de la 1.0.x se firmaron
-con una clave de depuración, así que Android no instala la 2.0 encima: desinstalá primero la 1.0.x. Eso borra lo que
+con una clave de depuración, así que Android no instala la 1.2 encima: desinstalá primero la 1.0.x. Eso borra lo que
 guarda el teléfono (chats, contactos y su clave de equipo), así que después volvé a vincularlo con tus otros equipos.
 
 ### Web

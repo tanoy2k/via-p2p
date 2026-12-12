@@ -6,9 +6,15 @@ All notable changes to **Vía** are recorded in this file. Each release on
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [2.0.1] - 2026-12-12
+## [1.2.0] - 2026-12-12
 
-> Callers still on 2.0.0 send no signed `@nick`: their calls ring as before, by device name, marked "sin verificar".
+> **Breaking: update all your devices together.** Vía 1.2 and 1.0.x do not find each other on the local network.
+> On Android, 1.2 does not install over a 1.0.x APK: uninstall 1.0.x once, then install 1.2. Uninstalling deletes
+> what that phone keeps (its chats, contacts and device key), so link it to your other devices again afterwards. macOS
+> builds are for Apple Silicon only.
+>
+> This release was tagged 2.0.0 for a few hours on 2026-12-12 and is renumbered 1.2.0: 1.x never had an announced
+> stable release. 1.2.0 also adds signed callers.
 
 ### Added
 - **Calls carry the caller's signed `@nick`:** the calling device signs who calls whom (never with the account key),
@@ -18,20 +24,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   sounds before the app opens names a caller only when the signature checks offline (a stored contact, or another
   device of your account by its key). "Verificado" covers the ring, not the media stream: the call's DTLS fingerprint
   is not signed yet (planned). See [Identity](docs/identity.md#who-is-calling).
-
-### Fixed
-- **"Agendar" after a call creates a real contact:** the verified `@nick` is added like an invite link and shows up in
-  Contacts. Before, it only kept the caller's name on that screen. Callers are no longer matched by name, and a quick
-  reply to a call goes only to the verified caller's chat.
-
-## [2.0.0] - 2026-12-11
-
-> **Breaking: update all your devices together.** Vía 2.0 and 1.0.x do not find each other on the local network.
-> On Android, 2.0 does not install over a 1.0.x APK: uninstall 1.0.x once, then install 2.0. Uninstalling deletes
-> what that phone keeps (its chats, contacts and device key), so link it to your other devices again afterwards. macOS
-> builds are for Apple Silicon only.
-
-### Added
 - **Account identity:** every account has its own key from the first minute and a signed map of its devices (up to
   five). Your `@nick` belongs to the first account that claims it, signed by the account key, with or without a second
   factor. See [Identity](docs/identity.md).
@@ -64,7 +56,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Anyone who knows your `@nick` can call you by default.** *Llamadas solo de contactos* is now off unless you turn
   it on; a setting you already chose is kept.
 - **Local network protocol:** requests between devices are signed under `x-via-*` headers and discovery announces
-  itself as `via-v1`, so 1.0.x and 2.0 devices do not see each other on the LAN. Update them together.
+  itself as `via-v1`, so 1.0.x and 1.2 devices do not see each other on the LAN. Update them together.
 - **Nearby discovery stays on your network:** the relay lists you only to devices behind the same public IP address.
   Being seen by people within about 70 km is a separate setting, off by default; it shares only your display name,
   `@nick` and public key, and the area comes from Cloudflare's geolocation of your connection, never from the app.
@@ -106,6 +98,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The old `FYU_*` and `PUENTE_*` environment variables; use `VIA_DATA_DIR`, `VIA_USER_DATA_DIR` and `VIA_MCP_TOKEN`.
 
 ### Fixed
+- **"Agendar" after a call creates a real contact:** the verified `@nick` is added like an invite link and shows up in
+  Contacts. Before, it only kept the caller's name on that screen. Callers are no longer matched by name, and a quick
+  reply to a call goes only to the verified caller's chat.
 - The landing page described ciphers and features Vía does not ship (ChaCha20-Poly1305, 0-RTT, a 128-bit replay
   window, size padding, rekeying every 64 MiB). It now matches [SECURITY.md](SECURITY.md).
 - The security panel now describes the encryption each session really uses: TLS with pinned certificates on the same

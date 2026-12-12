@@ -164,7 +164,7 @@ test('CallService forwards the ring\'s auth, knows its own rings by key (not by 
   assert.match(web, /if \("preferences\.calls-contacts-only"\.equals\(action\)\) \{[\s\S]*?CallService\.setContactsOnly\(WebAppActivity\.this, p\.optBoolean\("enabled"\)\);/);
 });
 
-// Review of 2.0.1: the native ring never trusts the raw auth.nick. A ring names someone (label, contacts-only, the live
+// Review of signed rings: the native ring never trusts the raw auth.nick. A ring names someone (label, contacts-only, the live
 // call's peer) only when its signature checks offline, against this account's own @nick (Account.verifyRingLocal).
 test('Account.verifyRingLocal: the offline half of verifyRing, own @nick by key in the signed map, no network', async () => {
   const acc = code(await read('Account.java'));
