@@ -1,0 +1,611 @@
+{
+  "channel.create": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "color": {
+        "type": "string",
+        "enum": ["teal", "blue", "amber", "rose"]
+      },
+      "visibility": {
+        "type": "string",
+        "enum": ["private", "public"]
+      },
+      "defaultPermissions": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "channel.update": {
+    "type": "object",
+    "properties": {
+      "id": { "type": "string" },
+      "name": { "type": "string" },
+      "description": { "type": "string" },
+      "color": { "type": "string", "enum": ["teal", "blue", "amber", "rose"] },
+      "visibility": { "type": "string", "enum": ["private", "public"] },
+      "defaultPermissions": { "type": "object" },
+      "rotatePublicToken": { "type": "boolean" },
+      "rooms": {
+        "type": "array",
+        "maxItems": 30,
+        "items": {
+          "type": "object",
+          "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "topic": { "type": "string" } },
+          "required": ["name"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["id"],
+    "additionalProperties": false
+  },
+  "channel.delete": {
+    "type": "object",
+    "properties": {
+      "id": { "type": "string" }
+    },
+    "required": ["id"],
+    "additionalProperties": false
+  },
+  "channel.configure": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "peerIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100
+      },
+      "roles": {
+        "type": "object"
+      },
+      "permissionsByPeer": {
+        "type": "object"
+      },
+      "visibility": {
+        "type": "string",
+        "enum": ["private", "public"]
+      },
+      "defaultPermissions": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "id",
+      "peerIds"
+    ],
+    "additionalProperties": false
+  },
+  "channel.invite": {
+    "type": "object",
+    "properties": {
+      "id": { "type": "string" },
+      "peerId": { "type": "string" },
+      "handle": { "type": "string" },
+      "role": { "type": "string", "enum": ["admin", "editor", "reader", "custom"] },
+      "permissions": { "type": "object" }
+    },
+    "required": ["id"],
+    "additionalProperties": false
+  },
+  "channel.member.update": {
+    "type": "object",
+    "properties": {
+      "id": { "type": "string" },
+      "peerId": { "type": "string" },
+      "role": { "type": "string", "enum": ["admin", "editor", "reader", "custom"] },
+      "permissions": { "type": "object" }
+    },
+    "required": ["id", "peerId"],
+    "additionalProperties": false
+  },
+  "channel.member.remove": {
+    "type": "object",
+    "properties": {
+      "id": { "type": "string" },
+      "peerId": { "type": "string" }
+    },
+    "required": ["id", "peerId"],
+    "additionalProperties": false
+  },
+  "channel.respond": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "accept": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "id",
+      "accept"
+    ],
+    "additionalProperties": false
+  },
+  "channel.publish": {
+    "type": "object",
+    "properties": {
+      "channelId": {
+        "type": "string"
+      },
+      "fileId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "channelId",
+      "fileId"
+    ],
+    "additionalProperties": false
+  },
+  "channel.download": {
+    "type": "object",
+    "properties": {
+      "channelId": {
+        "type": "string"
+      },
+      "fileId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "channelId",
+      "fileId"
+    ],
+    "additionalProperties": false
+  },
+  "channel.refresh": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "message.send": {
+    "type": "object",
+    "properties": {
+      "channelId": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "room": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "channelId",
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "message.read": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "file.remove": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "file.open": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "file.reveal": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "file.export": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "file.move": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "channelId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "channelId"
+    ],
+    "additionalProperties": false
+  },
+  "share.create": {
+    "type": "object",
+    "properties": {
+      "fileIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100
+      },
+      "minutes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1440,
+        "default": 15
+      },
+      "access": {
+        "type": "string",
+        "enum": [
+          "local",
+          "internet"
+        ],
+        "default": "local"
+      }
+    },
+    "required": [
+      "fileIds"
+    ],
+    "additionalProperties": false
+  },
+  "share.update": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "minutes": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "id",
+      "minutes"
+    ],
+    "additionalProperties": false
+  },
+  "share.revoke": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "transfer.accept": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "transfer.cancel": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "device.check": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "device.revoke": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "device.rename": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "pair.invite": {
+    "type": "object",
+    "properties": {
+      "host": {
+        "type": "string"
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "pair.start": {
+    "type": "object",
+    "properties": {
+      "host": {
+        "type": "string"
+      },
+      "port": {
+        "type": "integer"
+      },
+      "url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "host",
+      "port"
+    ],
+    "additionalProperties": false
+  },
+  "pair.accept": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string",
+        "description": "En escritorio: código visible de vinculación, nunca TOTP. En Android: comparar visualmente antes de aprobar."
+      }
+    },
+    "required": [
+      "id",
+      "code"
+    ],
+    "additionalProperties": false
+  },
+  "pair.reject": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "preferences.attention": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "enabled"
+    ],
+    "additionalProperties": false
+  },
+  "update.publish": {
+    "type": "object",
+    "properties": {
+      "manifestPath": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "manifestPath"
+    ],
+    "additionalProperties": false
+  },
+  "update.withdraw": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "update.check": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "update.download": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "update.install": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "agent.create": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "channelIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100
+      },
+      "roots": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100
+      },
+      "peerIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100
+      },
+      "reviewGroups": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100
+      },
+      "hours": {
+        "type": "integer",
+        "enum": [
+          0,
+          1,
+          8,
+          24,
+          168
+        ],
+        "default": 8
+      },
+      "allowMessages": {
+        "type": "boolean"
+      },
+      "allowPublish": {
+        "type": "boolean"
+      },
+      "allowShareRequests": {
+        "type": "boolean"
+      },
+      "allowSendFiles": {
+        "type": "boolean"
+      },
+      "allowDirectMessages": {
+        "type": "boolean"
+      },
+      "allowReceiveRequests": {
+        "type": "boolean"
+      },
+      "allowShareLinks": {
+        "type": "boolean"
+      },
+      "allowReadMessages": {
+        "type": "boolean"
+      },
+      "allowReadShares": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "name",
+      "channelIds"
+    ],
+    "additionalProperties": false
+  },
+  "agent.revoke": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "file.import": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "channelId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "channelId"
+    ],
+    "additionalProperties": false
+  }
+}

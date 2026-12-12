@@ -1,0 +1,23 @@
+{
+  "schema": "via.agent-contrib/1",
+  "accepting": true,
+  "maxOpenPrsPerAuthor": 3,
+  "maxFiles": 20,
+  "maxChangedLines": 800,
+  "forbiddenPaths": [
+    ".github/**",
+    "package-lock.json",
+    "skills-lock.json",
+    "vendor/**",
+    "release/**",
+    "*.pem",
+    "*.key",
+    ".env*"
+  ],
+  "forbidBinaryFiles": true,
+  "requireVerifiedSignature": true,
+  "requireDcoMatch": true,
+  "entropyScanIgnorePaths": [
+    "test/vectors/**"
+  ]
+}

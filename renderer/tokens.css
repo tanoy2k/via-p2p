@@ -1,0 +1,58 @@
+/* Vía product system 1.0. Semantic roles shared with Android UiSystem/Appearance. */
+:root {
+  color-scheme: dark;
+  --canvas:#101413; --surface:#191f1c; --surface-raised:#232b26; --sidebar:#0d110f;
+  --ink:#f2f6f0; --text:#f2f6f0; --muted:#b4c1b8; --line:#3b4940;
+  --accent:#d5ff5f; --accent-hover:#e3ff95; --accent-light:#303d21; --accent-ink:#141e0b;
+  --outgoing:#193c52; --outgoing-line:#3b647c; --outgoing-ink:#f1f8ff;
+  --success:#bce9b1; --warning:#ffd19a; --error:#ffc2b4;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px;
+  --space-5:24px; --space-6:32px; --space-7:48px;
+  --radius-control:12px; --radius-card:16px; --radius-dialog:24px;
+  --control-height:48px; --font-body:16px; --font-meta:13px;
+  --font-display:'Manrope','DM Sans',sans-serif;
+  --motion-fast:120ms; --motion-enter:180ms;
+  font-family:'DM Sans',-apple-system,'Segoe UI',sans-serif;
+  font-synthesis:none; color:var(--ink); background:var(--canvas);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas:#f4f6f4; --surface:#ffffff; --surface-raised:#eef2ee; --sidebar:#eaefea;
+  --ink:#141a15; --text:#141a15; --muted:#56645b; --line:#d5ded7;
+  --accent:#2d7a00; --accent-hover:#236100; --accent-light:#e3f3d6; --accent-ink:#ffffff;
+  --outgoing:#ddf2e3; --outgoing-line:#a4d4b2; --outgoing-ink:#102216;
+  --success:#1b7a3d; --warning:#9a5b00; --error:#b42318;
+}
+
+/* Official Via Theme Protocol v1 packs (validated by core/theme-validator.js) */
+:root[data-via-theme="via-carbon-v2"] {
+  --canvas:#0b0d0e; --surface:#121618; --surface-raised:#1a2023; --sidebar:#0e1113;
+  --ink:#f3f6f4; --text:#f3f6f4; --muted:#9aa8a1; --line:#2a3338;
+  --accent:#c8ff3d; --accent-hover:#dcff7a; --accent-light:#253314; --accent-ink:#0f1706;
+  --outgoing:#173324; --outgoing-line:#2e5c42; --outgoing-ink:#effaf3;
+  --success:#9be59a; --warning:#f7c97e; --error:#ff9e94;
+  --radius-control:14px; --radius-card:20px; --radius-dialog:26px; --control-height:46px;
+}
+:root[data-via-theme="via-carbon-v2"][data-theme="light"] {
+  --canvas:#f3f5f3; --surface:#ffffff; --surface-raised:#ebefec; --sidebar:#e9eeea;
+  --ink:#121714; --text:#121714; --muted:#526058; --line:#d3dcd6;
+  --accent:#387600; --accent-hover:#2c5e00; --accent-light:#e4f4d4; --accent-ink:#ffffff;
+  --outgoing:#e2f5dc; --outgoing-line:#aed8a1; --outgoing-ink:#0f2012;
+  --success:#1c7a3e; --warning:#985800; --error:#b42318;
+}
+:root[data-via-theme="via-nordic"] {
+  --canvas:#0f141b; --surface:#161d27; --surface-raised:#1f2937; --sidebar:#0c1016;
+  --ink:#eff4fa; --text:#eff4fa; --muted:#9fb0c4; --line:#324154;
+  --accent:#7dd3fc; --accent-hover:#bae6fd; --accent-light:#173046; --accent-ink:#081c2b;
+  --outgoing:#1a3652; --outgoing-line:#345f88; --outgoing-ink:#f0f7ff;
+  --success:#86efac; --warning:#fcd34d; --error:#fca5a5;
+  --radius-control:12px; --radius-card:16px; --radius-dialog:22px; --control-height:48px;
+}
+:root[data-via-theme="via-nordic"][data-theme="light"] {
+  --canvas:#f3f6fa; --surface:#ffffff; --surface-raised:#e8eff7; --sidebar:#e6edf5;
+  --ink:#101824; --text:#101824; --muted:#4b5c72; --line:#cfd9e6;
+  --accent:#0369a1; --accent-hover:#075985; --accent-light:#e0f2fe; --accent-ink:#ffffff;
+  --outgoing:#dceeff; --outgoing-line:#9bc6ee; --outgoing-ink:#0b2239;
+  --success:#15803d; --warning:#a16207; --error:#b91c1c;
+}

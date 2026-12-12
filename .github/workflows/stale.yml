@@ -1,0 +1,50 @@
+name: Stale
+
+# Closes issues and pull requests that wait on their author: a maintainer adds `awaiting-author` when the next step is
+# the author's. After 14 quiet days the item is marked `stale` with a comment, and 7 days later it is closed. Any update
+# or comment removes `stale` and restarts the clock. Nothing without `awaiting-author` is ever touched.
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: stale
+  cancel-in-progress: false
+
+jobs:
+  stale:
+    name: Close items awaiting their author
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # No `actions` permission: the action then cannot keep its progress between runs (it may log a warning about its
+    # state cache) and simply starts from the first labelled item each day, which is fine at 30 operations per run.
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Mark and close items awaiting their author
+        uses: actions/stale@1e223db275d687790206a7acac4d1a11bd6fe629 # v10.4.0
+        with:
+          only-labels: awaiting-author
+          days-before-stale: 14
+          days-before-close: 7
+          stale-issue-label: stale
+          stale-pr-label: stale
+          remove-stale-when-updated: true
+          operations-per-run: 30
+          close-issue-reason: not_planned
+          stale-issue-message: >-
+            This issue has been waiting on its author for 14 days. It will be closed in 7 days unless there is an update.
+            A comment is enough to keep it open.
+          stale-pr-message: >-
+            This pull request has been waiting on its author for 14 days. It will be closed in 7 days unless there is an
+            update. A comment or a push is enough to keep it open.
+          close-issue-message: >-
+            Closed after 21 days without an update from the author. Comment with the missing details to have it
+            reopened.
+          close-pr-message: >-
+            Closed after 21 days without an update from the author. You are welcome to reopen it or open a new pull
+            request when you pick it up again.

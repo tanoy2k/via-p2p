@@ -1,0 +1,165 @@
+{
+  "name": "via-desktop",
+  "version": "2.0.0",
+  "private": true,
+  "author": "Fabio Italiano",
+  "license": "MIT",
+  "description": "Vía — De tu pantalla a la suya. Archivos, chats y videollamadas P2P cifrados entre tus equipos.",
+  "type": "module",
+  "main": "app/main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "node scripts/start-web.mjs",
+    "dev": "node scripts/dev.js",
+    "mcp": "node app/mcp.js",
+    "test": "node --test test/*.test.js",
+    "test:ci": "node --test --test-reporter=dot --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=test-results.log test/*.test.js",
+    "theme:validate": "node scripts/validate-theme.mjs",
+    "sim:network": "node scripts/simulate-network.mjs",
+    "dist:mac": "electron-builder --mac dmg zip",
+    "dist:win": "electron-builder --win nsis zip --x64",
+    "pack": "electron-builder --dir",
+    "android:build": "node scripts/build-android.mjs",
+    "android:tunnel": "bash scripts/build-android-tunnel.sh",
+    "install:mac": "node scripts/install-mac.mjs",
+    "pages:deploy": "node scripts/build-pages.mjs && npx wrangler pages deploy dist-pages --project-name via-p2p --branch main",
+    "cli": "node app/cli.js",
+    "dist:linux": "electron-builder --linux deb tar.gz --x64",
+    "eval:canary": "node scripts/eval-canary.mjs",
+    "test:java": "bash scripts/java-interop.sh"
+  },
+  "build": {
+    "appId": "app.via",
+    "productName": "Via",
+    "afterSign": "scripts/notarize-mac.mjs",
+    "directories": {
+      "output": "release/v${version}"
+    },
+    "protocols": [
+      {
+        "name": "Vía",
+        "schemes": [
+          "via"
+        ]
+      }
+    ],
+    "files": [
+      "app/**",
+      "core/**",
+      "renderer/**",
+      "assets/icon.png",
+      "assets/tray.png",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "assets/via.icns",
+      "identity": null,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Vía encuentra tus equipos cercanos y transfiere archivos directamente dentro de tu red.",
+        "NSCameraUsageDescription": "Vía usa la cámara para videollamadas y fotos rápidas P2P.",
+        "NSMicrophoneUsageDescription": "Vía usa el micrófono para notas de voz y llamadas P2P.",
+        "CFBundleDisplayName": "Vía",
+        "CFBundleName": "Via"
+      },
+      "extraResources": [
+        {
+          "from": "vendor/cloudflared/cloudflared-darwin-arm64",
+          "to": "cloudflared/cloudflared"
+        },
+        {
+          "from": "vendor/cloudflared/LICENSE",
+          "to": "cloudflared/LICENSE"
+        }
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "signAndEditExecutable": true,
+      "icon": "assets/via.ico",
+      "extraFiles": [
+        {
+          "from": "docs/windows.md",
+          "to": "LEEME-PRIMER-ENVIO.md"
+        }
+      ],
+      "extraResources": [
+        {
+          "from": "vendor/cloudflared/cloudflared-win32-x64.exe",
+          "to": "cloudflared/cloudflared.exe"
+        },
+        {
+          "from": "vendor/cloudflared/LICENSE",
+          "to": "cloudflared/LICENSE"
+        }
+      ],
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    },
+    "asarUnpack": [
+      "package.json",
+      "app/mcp.js",
+      "node_modules/**",
+      "app/mcp-runtime.js",
+      "app/agent-client.js",
+      "app/cli.js",
+      "core/secret-store.js",
+      "core/system-auth.js"
+    ],
+    "artifactName": "Via-${version}-${os}-${arch}.${ext}",
+    "linux": {
+      "target": [
+        "deb",
+        "tar.gz"
+      ],
+      "category": "Network",
+      "icon": "assets/icon.png",
+      "executableName": "via",
+      "maintainer": "Fabio Italiano <tanoy2k@users.noreply.github.com>",
+      "desktop": {
+        "entry": {
+          "Name": "Vía",
+          "Comment": "Archivos y mensajes entre tus equipos"
+        }
+      },
+      "extraResources": [
+        {
+          "from": "vendor/cloudflared/cloudflared-linux-${arch}",
+          "to": "cloudflared/cloudflared"
+        },
+        {
+          "from": "vendor/cloudflared/LICENSE",
+          "to": "cloudflared/LICENSE"
+        }
+      ]
+    }
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "@peculiar/x509": "^2.2.0",
+    "otpauth": "9.5.2",
+    "qrcode": "1.5.4",
+    "reflect-metadata": "^0.2.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@noble/post-quantum": "^0.8.0",
+    "electron": "45.0.0",
+    "electron-builder": "26.15.3",
+    "esbuild": "^0.28.2"
+  },
+  "overrides": {
+    "global-agent": "4.1.3"
+  },
+  "bin": {
+    "via": "app/cli.js"
+  }
+}

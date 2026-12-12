@@ -1,0 +1,25 @@
+import { spawnSync } from 'node:child_process'; import fs from 'node:fs'; import { isDeepStrictEqual } from 'node:util';
+const R = new URL('../..', import.meta.url).pathname.replace(/\/$/, ''), VF = `${R}/test/vectors/group-state.json`;
+const V = JSON.parse(fs.readFileSync(VF));
+const [CP] = process.argv.slice(2);
+const r = spawnSync((process.env.JAVA_HOME ? `${process.env.JAVA_HOME}/bin/java` : 'java'), ['-cp', CP, 'app.via.android.GroupVectors', VF], { encoding: 'utf8' });
+if (r.status) { console.log('FAIL java', r.stderr); process.exit(1); }
+const J = JSON.parse(r.stdout);
+let pass = 0, failN = 0;
+const ok = (n, c, extra = '') => { console.log(`${c ? 'PASS' : 'FAIL'} ${n}${c ? '' : ' ' + extra}`); c ? pass++ : failN++; };
+ok('the valid chain verifies in Java', J.chainOk, J.chainError);
+ok('same stateHash, kind and signer for the 7 versions', isDeepStrictEqual(J.steps, V.chain.map(c => ({ hash: c.hash, kind: c.kind, signer: c.signer }))), JSON.stringify(J.steps.map(s => s.kind)));
+ok('resumes from v4 with descendants only', J.resume && !J.acceptsOlder);
+for (const [i, b] of V.bad.entries()) ok(`rejects with the same error: ${b.name}`, J.bad[i].error === b.error, `java="${J.bad[i].error}" js="${b.error}"`);
+for (const [i, e] of V.extra.entries()) ok(`accepts with the same kind and hash: ${e.name}`, J.extra[i].ok && J.extra[i].kind === e.kind && J.extra[i].hash === e.hash, JSON.stringify(J.extra[i]));
+for (const [i, m] of V.mapCases.entries()) ok(`device maps: ${m.name}`, J.mapCases[i].ok === m.ok && J.mapCases[i].error === m.error, JSON.stringify(J.mapCases[i]));
+for (const [i, t] of V.rawText.entries()) ok(`raw JSON text: ${t.name}`, J.rawText[i].ok === t.ok && J.rawText[i].error === t.error && J.rawText[i].hash === t.hash, JSON.stringify(J.rawText[i]));
+ok('same epoch keys and per-epoch slots for 3 epochs', isDeepStrictEqual(J.keys.map(k => ({ epoch: k.epoch, stateKey: k.stateKey, writeSeed: k.writeSeed, writeKey: k.writeKey, slot: k.slot })), V.derived.keys.map(({ epoch, stateKey, writeSeed, writeKey, slot }) => ({ epoch, stateKey, writeSeed, writeKey, slot }))));
+ok('write key must be an Ed25519 SPKI', isDeepStrictEqual(J.isSpki, [true, false]));
+ok('a late message from someone removed since does not count', isDeepStrictEqual(J.canPost, [false, true]));
+ok('same relay blob (AES-GCM, fixed iv)', isDeepStrictEqual(J.blob, V.derived.blob.value));
+ok('opens the JS blob to the same plaintext', J.plain === V.derived.blob.plain);
+ok('a blob does not open as another version', J.replayOpens === false);
+ok('same put message and write-key signature', J.put === V.derived.put.message && J.putSig === V.derived.put.sig);
+ok('same write permissions', isDeepStrictEqual(J.canWrite, [true, true, false, false]));
+console.log(`group-interop: ${pass} pass, ${failN} fail`); process.exit(failN ? 1 : 0);

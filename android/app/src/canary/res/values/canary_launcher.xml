@@ -1,0 +1,4 @@
+<resources>
+    <!-- Vía Pruebas: an orange icon, so the test app is never mistaken for the real one. -->
+    <color name="via_canary_launcher_background">#FF7A1A</color>
+</resources>
