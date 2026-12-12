@@ -627,6 +627,100 @@ final class Account {
     }
   }
 
+  // ---- call rings (core/service.js signRing / verifyRing, docs/identity.md) ---------------------------
+
+  /** call.ring.sign: this device's key signs who calls whom; the screen adds it to the ring as auth. */
+  JSONObject signRing(String callId, String calleeNick, boolean withVideo) throws Exception {
+    String me = AccountCrypto.cleanNick(nick()), callee = AccountCrypto.cleanNick(calleeNick);
+    if (me.isEmpty()) throw new IOException("Elegí tu @apodo antes de llamar.");
+    if (callee.isEmpty() || callId == null || callId.isEmpty() || callId.length() > 128) throw new IOException("Llamada inválida.");
+    String account;
+    synchronized (s) {
+      JSONObject k = s.identity.state.optJSONObject("accountKey");
+      account = k == null ? "" : k.optString("account", "");
+    }
+    return AccountCrypto.signRing(s.identity.signing, account, me, callId, callee, withVideo, System.currentTimeMillis());
+  }
+
+  /** nick -> { entry, at }: directory entries read for call rings, kept 10 minutes, at most 200 (as core/service.js). */
+  private final Map<String, Object[]> ringEntries = new java.util.concurrent.ConcurrentHashMap<>();
+
+  private JSONObject ringEntry(String n) {
+    JSONObject user = directoryUser(n);
+    if (user != null) {
+      ringEntries.put(n, new Object[] {user, System.currentTimeMillis()});
+      if (ringEntries.size() > 200) {
+        String oldest = null;
+        long at = Long.MAX_VALUE;
+        for (Map.Entry<String, Object[]> e : ringEntries.entrySet()) {
+          long t = (Long) e.getValue()[1];
+          if (t < at) { at = t; oldest = e.getKey(); }
+        }
+        if (oldest != null) ringEntries.remove(oldest);
+      }
+    }
+    return user;
+  }
+
+  /**
+   * The offline half of verifyRing: the ring's @nick when its signature checks against what this device already
+   * trusts, "" otherwise. Another @nick counts only for a stored contact of that @nick with the signing key; this
+   * account's own @nick only for a device key in its own verified signed map (by key: a peer naming itself with my
+   * @nick never counts). The callee is this account's own @nick. No network: safe on CallService's socket thread.
+   */
+  String verifyRingLocal(JSONObject auth, String callId, boolean withVideo) {
+    try {
+      String me = AccountCrypto.cleanNick(nick()), n = AccountCrypto.cleanNick(auth == null ? "" : auth.optString("nick", ""));
+      if (me.isEmpty() || n.isEmpty() || callId == null || callId.isEmpty()) return "";
+      JSONObject entry = null;
+      synchronized (s) {
+        if (n.equals(me)) {
+          JSONObject a = s.identity.state.optJSONObject("account"), k = s.identity.state.optJSONObject("accountKey");
+          JSONObject signed = a == null ? null : a.optJSONObject("signed");
+          String account = k == null ? "" : k.optString("account", "");
+          if (signed != null && !account.isEmpty()) entry = new JSONObject().put("signed", new JSONObject(signed.toString())).put("account", account);
+        } else {
+          JSONArray peers = s.peers();
+          for (int i = 0; i < peers.length() && entry == null; i++) {
+            JSONObject p = peers.optJSONObject(i);
+            if (p != null && n.equals(People.nickOf(p)) && PeerTrust.sameKey(p.optString("publicKey"), auth.optString("key", "")))
+              entry = new JSONObject().put("nick", n).put("publicKey", p.optString("publicKey"));
+          }
+        }
+      }
+      if (entry == null) return "";
+      return AccountCrypto.verifyRing(auth, callId, me, withVideo, entry, System.currentTimeMillis()).optBoolean("ok") ? n : "";
+    } catch (Exception e) {
+      return "";
+    }
+  }
+
+  /**
+   * call.ring.verify: { verified, nick, peerId? }. The ring's @nick counts only when its signature checks against a
+   * stored contact of that @nick (verifyRingLocal) or the directory's signed map (cached 10 minutes; read again once
+   * when the key is not in the cached copy). The callee is always this account's own @nick. Blocking (network).
+   */
+  JSONObject verifyRing(JSONObject auth, String callId, boolean withVideo) throws Exception {
+    JSONObject no = new JSONObject().put("verified", false);
+    String me = AccountCrypto.cleanNick(nick()), n = AccountCrypto.cleanNick(auth == null ? "" : auth.optString("nick", ""));
+    if (me.isEmpty() || n.isEmpty() || callId == null || callId.isEmpty()) return no;
+    boolean ok = !verifyRingLocal(auth, callId, withVideo).isEmpty();
+    if (!ok) {
+      Object[] hit = ringEntries.get(n);
+      boolean cached = hit != null && System.currentTimeMillis() - (Long) hit[1] < 600000;
+      JSONObject r = AccountCrypto.verifyRing(auth, callId, me, withVideo, cached ? (JSONObject) hit[0] : ringEntry(n), System.currentTimeMillis());
+      if (!r.optBoolean("ok") && "unknown-key".equals(r.optString("reason")) && cached)
+        r = AccountCrypto.verifyRing(auth, callId, me, withVideo, ringEntry(n), System.currentTimeMillis());
+      ok = r.optBoolean("ok");
+    }
+    if (!ok) return no;
+    JSONObject out = new JSONObject().put("verified", true).put("nick", n);
+    synchronized (s) {
+      if (!People.devicesOf(s.identity.state, "@" + n).isEmpty()) out.put("peerId", "@" + n);
+    }
+    return out;
+  }
+
   /** Fire-and-forget bindVerifiedNick on the service's worker pool. */
   void bindVerifiedNickLater(String peerId, String handle) {
     if (handle == null || handle.trim().isEmpty()) return;

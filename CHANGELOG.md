@@ -6,6 +6,24 @@ All notable changes to **Vía** are recorded in this file. Each release on
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] - 2026-12-12
+
+> Callers still on 2.0.0 send no signed `@nick`: their calls ring as before, by device name, marked "sin verificar".
+
+### Added
+- **Calls carry the caller's signed `@nick`:** the calling device signs who calls whom (never with the account key),
+  and the callee checks it against the caller's signed device map. A contact rings as that contact, someone else as
+  "@nick · verificado", and an unsigned or unverified ring as "sin verificar". With "solo contactos" on, only a
+  verified stranger leaves an invitation; an unverified ring is declined without one. On Android, the ring that
+  sounds before the app opens names a caller only when the signature checks offline (a stored contact, or another
+  device of your account by its key). "Verificado" covers the ring, not the media stream: the call's DTLS fingerprint
+  is not signed yet (planned). See [Identity](docs/identity.md#who-is-calling).
+
+### Fixed
+- **"Agendar" after a call creates a real contact:** the verified `@nick` is added like an invite link and shows up in
+  Contacts. Before, it only kept the caller's name on that screen. Callers are no longer matched by name, and a quick
+  reply to a call goes only to the verified caller's chat.
+
 ## [2.0.0] - 2026-12-11
 
 > **Breaking: update all your devices together.** Vía 2.0 and 1.0.x do not find each other on the local network.

@@ -21,11 +21,11 @@ fetch() { # url sha256 file
 fetch https://repo1.maven.org/maven2/org/bouncycastle/bcprov-jdk18on/1.80.2/bcprov-jdk18on-1.80.2.jar b33227f07dce264daf1aac2e798ef109a4901f31abedac53635746dd93679d3b bcprov.jar
 fetch https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar 3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed json.jar
 CP="$CACHE/bcprov.jar:$CACHE/json.jar"
-SRC="$A/GroupState.java $A/InviteLink.java $A/AccountCrypto.java $A/People.java $A/PeerTrust.java $A/MailboxCrypto.java $A/DeviceSync.java"
+SRC="$A/GroupState.java $A/InviteLink.java $A/AccountCrypto.java $A/People.java $A/PeerTrust.java $A/MailboxCrypto.java $A/DeviceSync.java $A/CallLabels.java"
 "$JAVAC" -nowarn -d "$OUT" -cp "$CP" $SRC "$H"/src/app/via/android/*.java 2>&1 | grep -v "^Note" || true
 [ -f "$OUT/app/via/android/GroupVectors.class" ] || { echo "compile failed"; exit 1; }
 FAIL=0
-for m in interop sync-interop mailbox-interop trust-interop invite-interop group-interop; do
+for m in interop ring-interop sync-interop mailbox-interop trust-interop invite-interop group-interop; do
   R=$(node "$H/$m.mjs" "$OUT:$CP" 2>&1) || true
   echo "== $m: $(echo "$R" | grep -c '^PASS') pass, $(echo "$R" | grep -c '^FAIL') fail"
   if echo "$R" | grep -q '^FAIL' || ! echo "$R" | grep -q '^PASS'; then echo "$R" | grep -v '^PASS' | head -20; FAIL=1; fi

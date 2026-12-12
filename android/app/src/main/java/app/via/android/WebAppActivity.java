@@ -426,6 +426,7 @@ public class WebAppActivity extends ComponentActivity {
     private String pendingIncomingCaller;
     private boolean pendingIncomingVideo;
     private String pendingIncomingCallId;
+    private String pendingIncomingAuth;
     private String pendingDeepLink;
     private String pendingShareJson;
     private String pendingNavScreen;
@@ -528,10 +529,11 @@ public class WebAppActivity extends ComponentActivity {
                 + "}catch(e){}})();</script>";
     }
 
-    public static void deliverIncomingFromService(String caller, boolean withVideo, String callId) {
+    /** A ring CallService got, with its auth as raw JSON ("" when it had none): the screen verifies it. */
+    public static void deliverIncomingFromService(String caller, boolean withVideo, String callId, String auth) {
         WebAppActivity act = activeInstance;
         if (act != null) {
-            act.runOnUiThread(() -> act.dispatchIncomingToWebView(caller, withVideo, callId));
+            act.runOnUiThread(() -> act.dispatchIncomingToWebView(caller, withVideo, callId, auth));
         }
     }
 
@@ -1218,6 +1220,13 @@ public class WebAppActivity extends ComponentActivity {
             public String callActionJson(String bt, String action, String payloadJson) {
                 if (!bridgeOk(bt, "callActionJson")) return "";
                 try {
+                    if ("preferences.calls-contacts-only".equals(action)) {
+                        // v2's "solo contactos" for calls, mirrored for CallService: it rings before the screen is up.
+                        org.json.JSONObject p = (payloadJson != null && !payloadJson.isEmpty()) ? new org.json.JSONObject(payloadJson) : new org.json.JSONObject();
+                        if (!(p.opt("enabled") instanceof Boolean)) return new org.json.JSONObject().put("error", "Preferencia inválida.").toString();
+                        CallService.setContactsOnly(WebAppActivity.this, p.optBoolean("enabled"));
+                        return new org.json.JSONObject().put("ok", true).put("enabled", p.optBoolean("enabled")).toString();
+                    }
                     ViaService svcBoot = ViaService.instance;
                     if ((svcBoot == null || svcBoot.identity == null)
                             && ("auth.approve-web".equals(action) || "pair.start".equals(action) || "pair.accept".equals(action) || "pair.confirm".equals(action))) {
@@ -1528,6 +1537,13 @@ public class WebAppActivity extends ComponentActivity {
                                     .put("qr", encodeQrDataUrl(invite, 360))
                                     .toString();
                         }
+                    }
+                    if ("call.ring.sign".equals(action) || "call.ring.verify".equals(action)) {
+                        // Calls carry the caller's signed @nick (core/owner-actions.js call.ring.sign / call.ring.verify).
+                        if (svc.account == null) return new org.json.JSONObject().put("error", "Servicio local iniciando, reintentá en un segundo.").toString();
+                        if ("call.ring.sign".equals(action))
+                            return svc.account.signRing(p.optString("callId", ""), p.optString("calleeNick", ""), p.optBoolean("withVideo", false)).toString();
+                        return svc.account.verifyRing(p.optJSONObject("auth"), p.optString("callId", ""), p.optBoolean("withVideo", false)).toString();
                     }
                     if ("person.add".equals(action)) {
                         // Someone by @nick (invite link): their devices come from the directory's verified map only.
@@ -1901,8 +1917,10 @@ public class WebAppActivity extends ComponentActivity {
                     String c = pendingIncomingCaller;
                     boolean v = pendingIncomingVideo;
                     String id = pendingIncomingCallId;
+                    String auth = pendingIncomingAuth;
                     pendingIncomingCaller = null;
-                    dispatchIncomingToWebView(c, v, id);
+                    pendingIncomingAuth = null;
+                    dispatchIncomingToWebView(c, v, id, auth);
                 }
                 if (pendingDeepLink != null) {
                     String dl = pendingDeepLink;
@@ -2208,9 +2226,13 @@ public class WebAppActivity extends ComponentActivity {
             String c = intent.getStringExtra("incoming_caller");
             boolean v = intent.getBooleanExtra("incoming_video", false);
             String id = intent.getStringExtra("incoming_call_id");
+            String auth = intent.getStringExtra("incoming_auth");
             if (c != null && webView != null && pageLoaded) {
-                dispatchIncomingToWebView(c, v, id);
-                webView.postDelayed(() -> webView.evaluateJavascript("document.querySelector('[data-v2-call=\"accept-incoming\"]')?.click();", null), 180);
+                dispatchIncomingToWebView(c, v, id, auth);
+                // The screen verifies the ring before its incoming bar shows (up to 1.5 s, or a re-ring later): it
+                // answers this call as soon as the bar is up (v2.js window.__viaAcceptWhenReady, with its own timeout).
+                webView.evaluateJavascript("window.__viaAcceptWhenReady && window.__viaAcceptWhenReady("
+                        + org.json.JSONObject.quote(id == null ? "" : id) + ");", null);
             }
             return;
         }
@@ -2234,8 +2256,10 @@ public class WebAppActivity extends ComponentActivity {
             String c = pendingIncomingCaller;
             boolean v = pendingIncomingVideo;
             String id = pendingIncomingCallId;
+            String auth = pendingIncomingAuth;
             pendingIncomingCaller = null;
-            dispatchIncomingToWebView(c, v, id);
+            pendingIncomingAuth = null;
+            dispatchIncomingToWebView(c, v, id, auth);
         }
         if (pageLoaded && pendingDeepLink != null) {
             String dl = pendingDeepLink;
@@ -2251,7 +2275,7 @@ public class WebAppActivity extends ComponentActivity {
     }
 
     private static final String[] CALL_EXTRAS = {
-        "incoming_call", "incoming_caller", "incoming_video", "incoming_call_id",
+        "incoming_call", "incoming_caller", "incoming_video", "incoming_call_id", "incoming_auth",
         "action_accept_call", "action_decline_call", "action_hangup_call", "restore_active_call",
     };
 
@@ -2370,7 +2394,9 @@ public class WebAppActivity extends ComponentActivity {
             pendingIncomingCaller = caller;
             pendingIncomingVideo = intent.getBooleanExtra("incoming_video", false);
             pendingIncomingCallId = intent.getStringExtra("incoming_call_id");
+            pendingIncomingAuth = intent.getStringExtra("incoming_auth");
             intent.removeExtra("incoming_caller");
+            intent.removeExtra("incoming_auth");
         }
     }
 
@@ -2437,16 +2463,19 @@ public class WebAppActivity extends ComponentActivity {
         webView.evaluateJavascript(js, null);
     }
 
-    private void dispatchIncomingToWebView(String caller, boolean withVideo, String callId) {
+    /** auth: the ring's auth as raw JSON text, or ""/null. Passed as a string; v2.js parses and verifies it. */
+    private void dispatchIncomingToWebView(String caller, boolean withVideo, String callId, String auth) {
         if (webView == null || !pageLoaded) {
             pendingIncomingCaller = caller;
             pendingIncomingVideo = withVideo;
             pendingIncomingCallId = callId;
+            pendingIncomingAuth = auth;
             return;
         }
-        String safeCaller = caller == null ? "Contacto Vía" : caller.replace("\\", "\\\\").replace("'", "\\'");
-        String safeId = callId == null ? "" : callId.replace("\\", "\\\\").replace("'", "\\'");
-        String js = "window.__viaNativeIncoming && window.__viaNativeIncoming('" + safeCaller + "', " + withVideo + ", '" + safeId + "');";
+        String js = "window.__viaNativeIncoming && window.__viaNativeIncoming("
+                + org.json.JSONObject.quote(caller == null ? "Contacto Vía" : caller) + ", " + withVideo + ", "
+                + org.json.JSONObject.quote(callId == null ? "" : callId) + ", "
+                + org.json.JSONObject.quote(auth == null ? "" : auth) + ");";
         webView.evaluateJavascript(js, null);
     }
 
