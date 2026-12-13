@@ -6383,7 +6383,7 @@ function relayEnvLine() {
 
 // The app version the settings show. It must equal package.json's version (test/app-version.test.js checks it): the
 // Android and web cores do not report one.
-const VIA_APP_VERSION = '0.15.0';
+const VIA_APP_VERSION = '0.15.1';
 // Shown wherever the screen names the version, until 1.0.0 (the first stable release).
 const VIA_APP_CHANNEL = 'Beta';
 

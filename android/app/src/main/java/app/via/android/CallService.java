@@ -115,7 +115,10 @@ public class CallService extends Service {
     private boolean destroyed = false;
 
     public static synchronized void startNativeRingtone(Context ctx, String callId) {
-        if (callId != null && !callId.isEmpty() && callId.equals(activeCallId) && activeRingtone != null && activeRingtone.isPlaying()) {
+        // The same call rings again every ~2.5 s: keep what is already ringing. Never ask Ringtone.isPlaying(): on some
+        // phones (Android 16) it reports false while it plays, and restarting each pulse stopped the tone and cancelled
+        // the call notification every time, so the phone never rang.
+        if (callId != null && !callId.isEmpty() && callId.equals(activeCallId) && (activeRingtone != null || activeVibrator != null)) {
             return;
         }
         stopNativeRingtone(ctx);
@@ -1007,6 +1010,16 @@ public class CallService extends Service {
                                 lastRingCallId = callId;
                                 lastRingPeer = ringPeer;
                                 if (!callId.isEmpty() && !ringPeer.isEmpty()) seenRingIds.put(callId, Boolean.TRUE);
+                            }
+                            boolean repeat;
+                            synchronized (CallService.class) {
+                                repeat = !callId.isEmpty() && callId.equals(ringingCallId) && callId.equals(activeCallId);
+                            }
+                            if (repeat) {
+                                // A re-ring pulse of the call already ringing: the tone, the 50 s timeout and the
+                                // notification stay as they are (posting it again made it vanish and come back).
+                                WebAppActivity.deliverIncomingFromService(caller, withVideo, callId, ringAuth);
+                                return;
                             }
                             startNativeRingtone(CallService.this, callId);
                             // Stop ringing after 50 s even if the caller's 'cancel' never arrives (same as the screen).

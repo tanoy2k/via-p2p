@@ -250,3 +250,12 @@ test('an unverified native ring never shows an @-name and says "sin verificar" f
   assert.match(src, /seenRingIds\.containsKey\(callId\)/);
   assert.match(src, /if \(!callId\.isEmpty\(\) && !ringPeer\.isEmpty\(\)\) seenRingIds\.put\(callId, Boolean\.TRUE\);/);
 });
+
+test('a re-ring pulse of the call already ringing never restarts the tone or the notification (no isPlaying check)', async () => {
+  const src = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/CallService.java'), 'utf8');
+  assert.doesNotMatch(src, /activeRingtone\.isPlaying\(\)/, 'isPlaying() reports false while ringing on some phones');
+  assert.match(src, /callId\.equals\(activeCallId\) && \(activeRingtone != null \|\| activeVibrator != null\)\) \{\s*return;/);
+  assert.match(src, /repeat = !callId\.isEmpty\(\) && callId\.equals\(ringingCallId\) && callId\.equals\(activeCallId\);/);
+  const pulse = src.indexOf('if (repeat) {'), start = src.indexOf('startNativeRingtone(CallService.this, callId);');
+  assert.ok(pulse > 0 && pulse < start, 'a repeat returns before the tone and the notification are started again');
+});
