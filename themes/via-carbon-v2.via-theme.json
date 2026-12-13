@@ -1,0 +1,55 @@
+{
+  "specVersion": "via-theme/1",
+  "id": "via-carbon-v2",
+  "name": "Vía Carbon (v2)",
+  "author": "Vía Core",
+  "description": "Estética Carbon v2: superficies profundas de alto contraste, cápsulas redondeadas y acento lima.",
+  "layout": "dock",
+  "density": "normal",
+  "metrics": {
+    "radiusControl": 14,
+    "radiusCard": 20,
+    "radiusDialog": 26,
+    "controlHeight": 46
+  },
+  "modes": {
+    "dark": {
+      "canvas": "#0b0d0e",
+      "surface": "#121618",
+      "surfaceRaised": "#1a2023",
+      "sidebar": "#0e1113",
+      "ink": "#f3f6f4",
+      "muted": "#9aa8a1",
+      "line": "#2a3338",
+      "accent": "#c8ff3d",
+      "accentHover": "#dcff7a",
+      "accentLight": "#253314",
+      "accentInk": "#0f1706",
+      "outgoing": "#173324",
+      "outgoingLine": "#2e5c42",
+      "outgoingInk": "#effaf3",
+      "success": "#9be59a",
+      "warning": "#f7c97e",
+      "error": "#ff9e94"
+    },
+    "light": {
+      "canvas": "#f3f5f3",
+      "surface": "#ffffff",
+      "surfaceRaised": "#ebefec",
+      "sidebar": "#e9eeea",
+      "ink": "#121714",
+      "muted": "#526058",
+      "line": "#d3dcd6",
+      "accent": "#387600",
+      "accentHover": "#2c5e00",
+      "accentLight": "#e4f4d4",
+      "accentInk": "#ffffff",
+      "outgoing": "#e2f5dc",
+      "outgoingLine": "#aed8a1",
+      "outgoingInk": "#0f2012",
+      "success": "#1c7a3e",
+      "warning": "#985800",
+      "error": "#b42318"
+    }
+  }
+}

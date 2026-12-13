@@ -1,0 +1,178 @@
+name: CI
+
+# Runs on pull_request, never pull_request_target: pull request code only ever runs with a read-only token and no
+# secrets. Runs for pull requests from outside collaborators start only after a maintainer approves them (repository
+# setting, docs/agent-contributions.md). The contribution gate is a separate workflow (contribution-gate.yml).
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One run per pull request (or branch): a new push cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lockfile, syntax and test suite
+    # Drafts skip the heavy jobs; marking the pull request ready for review runs them. Pushes always run.
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Every non-merge commit needs a Signed-off-by line whose e-mail is the commit author's (the author certifies the
+      # DCO). Dependabot cannot sign off; its pull requests only touch dependency manifests and are reviewed like any other.
+      - name: Check DCO sign-off on every commit
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for c in $(git rev-list --no-merges "${BASE_SHA}..${HEAD_SHA}"); do
+            author="$(git show -s --format=%ae "$c" | tr '[:upper:]' '[:lower:]')"
+            signoffs="$(git show -s --format=%B "$c" \
+              | { grep -iE '^signed-off-by:[[:space:]]*[^[:space:]<][^<]*<[^<>[:space:]]+@[^<>[:space:]]+>[[:space:]]*$' || true; } \
+              | sed -E 's/.*<([^<>]+)>[[:space:]]*$/\1/' | tr '[:upper:]' '[:lower:]')"
+            if [ -z "$signoffs" ]; then
+              echo "::error::Commit $c has no 'Signed-off-by: Name <email>' line. Sign it off with 'git commit -s' (see CONTRIBUTING.md)."
+              failed=1
+            elif ! grep -qxF -- "$author" <<<"$signoffs"; then
+              echo "::error::Commit $c is signed off, but no Signed-off-by e-mail equals the commit author e-mail. Sign off with the author identity ('git commit -s')."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: Check JavaScript syntax (core, app and v2 renderer)
+        run: |
+          for f in core/*.js app/*.js renderer/v2/v2.js renderer/v2/modules/*.js; do
+            node --check "$f"
+          done
+
+      # Dots on the log; the full spec report goes to test-results.log, uploaded only when a test fails.
+      - name: Run the test suite
+        id: tests
+        run: npm run test:ci
+
+      - name: Upload the full test report
+        if: failure() && steps.tests.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-report-attempt-${{ github.run_attempt }}
+          path: test-results.log
+          retention-days: 3
+          if-no-files-found: ignore
+
+  public-tree:
+    name: Public tree leak check
+    # The private development repository keeps internal notes on purpose; only the public tree must pass.
+    if: github.repository == 'tanoy2k/via-p2p'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      - name: Check tracked files for private data and build material
+        run: node scripts/check-public-tree.mjs
+
+  # Path filter for java-interop without a third-party action: compare the pull request's test merge commit with its
+  # first parent (the base branch). A skipped java-interop job counts as passed for required checks.
+  changes:
+    name: Detect Android and shared core changes
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      java: ${{ steps.diff.outputs.java }}
+    steps:
+      - name: Check out repository
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: List changed paths
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "java=true" >> "$GITHUB_OUTPUT"   # pushes to main always run the parity suite
+            exit 0
+          fi
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          if grep -qE '^(android|core|test/java-interop|test/vectors)/|^scripts/java-interop\.sh$|^\.github/workflows/ci\.yml$' <<<"$changed"; then
+            echo "java=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "java=false" >> "$GITHUB_OUTPUT"
+            echo "No changes under android/, core/, test/java-interop/ or test/vectors/: Java parity skipped."
+          fi
+
+  java-interop:
+    name: Mac/Android parity (Java core against the Node core and vectors)
+    needs: changes
+    if: needs.changes.outputs.java == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Set up Java 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: Cache Java libraries (verified by SHA-256)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/via-java-interop
+          key: via-java-interop-bcprov-1.80.2-json-20240303
+
+      - name: Java/Node parity
+        run: npm run test:java

@@ -1,0 +1,114 @@
+name: Evals (test network)
+
+# Not a PR gate (docs/test-network.md): it talks to the real staging relay, so it runs every night and on demand, and only on
+# the default branch. It uses only the public staging configuration; no production secret is available to it.
+#
+# Why the saved test accounts are encrypted:
+# The runner keeps its staging test accounts between runs, because the staging relay lets one IP create only a few
+# accounts per minute and per day. That state includes each account's authenticator seed and recovery phrase. Anything
+# this workflow saves to the Actions cache from the default branch can be restored by any pull_request run, including
+# one from a fork that adds a restore step to its own copy of a workflow. Cache keys are not a secret (they can be
+# listed, and restore-keys match by prefix), so a hard-to-guess key would not help, and dropping the cache would make
+# every run hit the account limits. So the state is encrypted (gpg, AES-256) with the EVAL_CANARY_STATE_KEY repository
+# secret before it is cached. Pull requests from forks never receive secrets: all they can restore is ciphertext.
+# Without that secret nothing is cached and each run starts with fresh accounts.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: 'Consecutive runs (to measure flakiness)'
+        default: '1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-canary
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    name: Scenarios on the test network
+    # Scheduled runs always use the default branch (their event payload has no repository field to compare with).
+    if: github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VIA_EVAL_DIR: ${{ github.workspace }}/.eval-canary
+      VIA_EVAL_RUNS: ${{ inputs.runs || '1' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies (npm ci)
+        run: npm ci
+
+      - name: Restore encrypted test accounts
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .eval-canary-state.gpg
+          key: eval-canary-state-${{ github.run_id }}
+          restore-keys: eval-canary-state-
+
+      - name: Decrypt test accounts
+        env:
+          STATE_KEY: ${{ secrets.EVAL_CANARY_STATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$STATE_KEY" ]; then
+            echo "::notice::EVAL_CANARY_STATE_KEY is not set: test accounts are not kept between runs."
+            exit 0
+          fi
+          if [ ! -f .eval-canary-state.gpg ]; then
+            echo "No saved test accounts yet; this run creates them."
+            exit 0
+          fi
+          mkdir -p .eval-canary
+          if ! gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt .eval-canary-state.gpg 3<<<"$STATE_KEY" \
+            | tar -xz -C .eval-canary; then
+            echo "::warning::Saved test accounts could not be decrypted (was the key changed?); this run creates new ones."
+            rm -rf .eval-canary
+          fi
+          rm -f .eval-canary-state.gpg
+
+      - name: Evals
+        run: npm run eval:canary
+
+      - name: Encrypt test accounts and history
+        id: encrypt
+        if: always()
+        env:
+          STATE_KEY: ${{ secrets.EVAL_CANARY_STATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$STATE_KEY" ] || [ ! -d .eval-canary ]; then exit 0; fi
+          # Reports are not kept: each run uploads its own as an artifact below.
+          tar -cz -C .eval-canary --exclude=./reports . \
+            | gpg --batch --quiet --yes --pinentry-mode loopback --passphrase-fd 3 \
+                --symmetric --cipher-algo AES256 --output .eval-canary-state.gpg 3<<<"$STATE_KEY"
+          echo "saved=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save encrypted test accounts
+        if: always() && steps.encrypt.outputs.saved == 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .eval-canary-state.gpg
+          key: eval-canary-state-${{ github.run_id }}
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eval-canary-report
+          path: .eval-canary/reports/
+          retention-days: 30

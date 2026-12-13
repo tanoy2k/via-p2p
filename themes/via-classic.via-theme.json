@@ -1,0 +1,55 @@
+{
+  "specVersion": "via-theme/1",
+  "id": "via-classic",
+  "name": "Vía Clásico",
+  "author": "Vía Core",
+  "description": "Identidad oficial de Vía: acento lima sobre grafito orgánico y modo claro nítido.",
+  "layout": "classic",
+  "density": "normal",
+  "metrics": {
+    "radiusControl": 12,
+    "radiusCard": 16,
+    "radiusDialog": 24,
+    "controlHeight": 48
+  },
+  "modes": {
+    "dark": {
+      "canvas": "#101413",
+      "surface": "#191f1c",
+      "surfaceRaised": "#232b26",
+      "sidebar": "#0d110f",
+      "ink": "#f2f6f0",
+      "muted": "#b4c1b8",
+      "line": "#3b4940",
+      "accent": "#d5ff5f",
+      "accentHover": "#e3ff95",
+      "accentLight": "#303d21",
+      "accentInk": "#141e0b",
+      "outgoing": "#193c52",
+      "outgoingLine": "#3b647c",
+      "outgoingInk": "#f1f8ff",
+      "success": "#bce9b1",
+      "warning": "#ffd19a",
+      "error": "#ffc2b4"
+    },
+    "light": {
+      "canvas": "#f4f6f4",
+      "surface": "#ffffff",
+      "surfaceRaised": "#eef2ee",
+      "sidebar": "#eaefea",
+      "ink": "#141a15",
+      "muted": "#56645b",
+      "line": "#d5ded7",
+      "accent": "#2d7a00",
+      "accentHover": "#236100",
+      "accentLight": "#e3f3d6",
+      "accentInk": "#ffffff",
+      "outgoing": "#ddf2e3",
+      "outgoingLine": "#a4d4b2",
+      "outgoingInk": "#102216",
+      "success": "#1b7a3d",
+      "warning": "#9a5b00",
+      "error": "#b42318"
+    }
+  }
+}

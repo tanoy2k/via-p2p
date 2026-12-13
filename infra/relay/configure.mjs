@@ -1,0 +1,18 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { remoteConfig } from '../../core/remote.js';
+const directory=path.dirname(fileURLToPath(import.meta.url));
+const privateDir=path.join(directory,'private');
+const configPath=path.join(privateDir,'relay-config.json');
+const existing=fs.existsSync(configPath)?JSON.parse(fs.readFileSync(configPath,'utf8')):{};
+const config=remoteConfig(process.argv[2]||existing.endpoint||'',existing.accessKey||crypto.randomBytes(32).toString('base64url'));
+fs.mkdirSync(privateDir,{recursive:true,mode:0o700});
+fs.writeFileSync(configPath,JSON.stringify(config,null,2)+'\n',{mode:0o600});fs.chmodSync(configPath,0o600);
+const cli=path.join(directory,'node_modules','wrangler','bin','wrangler.js');
+const result=spawnSync(process.execPath,[cli,'secret','put','VIA_RELAY_TOKEN'],{cwd:directory,input:config.accessKey+'\n',stdio:['pipe','inherit','inherit'],env:{...process.env,WRANGLER_SEND_METRICS:'false'}});
+if(result.status!==0)process.exit(result.status||1);
+console.log('Puente configurado. Configuración privada guardada en: '+configPath);
+console.log('Importá ese archivo desde Ajustes de Vía. No lo publiques ni lo envíes como archivo de chat.');

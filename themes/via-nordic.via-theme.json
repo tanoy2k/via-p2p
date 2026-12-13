@@ -1,0 +1,55 @@
+{
+  "specVersion": "via-theme/1",
+  "id": "via-nordic",
+  "name": "Vía Nórdico",
+  "author": "Vía Core",
+  "description": "Pizarra glaciar fría con acento celeste de alta legibilidad WCAG AA.",
+  "layout": "classic",
+  "density": "normal",
+  "metrics": {
+    "radiusControl": 12,
+    "radiusCard": 16,
+    "radiusDialog": 22,
+    "controlHeight": 48
+  },
+  "modes": {
+    "dark": {
+      "canvas": "#0f141b",
+      "surface": "#161d27",
+      "surfaceRaised": "#1f2937",
+      "sidebar": "#0c1016",
+      "ink": "#eff4fa",
+      "muted": "#9fb0c4",
+      "line": "#324154",
+      "accent": "#7dd3fc",
+      "accentHover": "#bae6fd",
+      "accentLight": "#173046",
+      "accentInk": "#081c2b",
+      "outgoing": "#1a3652",
+      "outgoingLine": "#345f88",
+      "outgoingInk": "#f0f7ff",
+      "success": "#86efac",
+      "warning": "#fcd34d",
+      "error": "#fca5a5"
+    },
+    "light": {
+      "canvas": "#f3f6fa",
+      "surface": "#ffffff",
+      "surfaceRaised": "#e8eff7",
+      "sidebar": "#e6edf5",
+      "ink": "#101824",
+      "muted": "#4b5c72",
+      "line": "#cfd9e6",
+      "accent": "#0369a1",
+      "accentHover": "#075985",
+      "accentLight": "#e0f2fe",
+      "accentInk": "#ffffff",
+      "outgoing": "#dceeff",
+      "outgoingLine": "#9bc6ee",
+      "outgoingInk": "#0b2239",
+      "success": "#15803d",
+      "warning": "#a16207",
+      "error": "#b91c1c"
+    }
+  }
+}

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Vía · PiP</title>
+  <link rel="stylesheet" href="/v2/v2.css">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #090b0c;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .v2-pip-win {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      background: #090b0c;
+      container-type: inline-size;
+    }
+    /* Only the top strip drags the window: drag regions swallow mouse events on macOS,
+       which kept the OSD from ever appearing on hover. */
+    .v2-pip-win .v2-fpip-top-bar {
+      -webkit-app-region: drag;
+    }
+    .v2-pip-win button,
+    .v2-pip-win [data-fpip-scrubber],
+    .v2-pip-win .v2-feed-player-bar {
+      -webkit-app-region: no-drag;
+    }
+    .v2-pip-win .v2-fpip-vid {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      background: #090b0c;
+    }
+    .v2-pip-win .v2-fpip-top-bar,
+    .v2-pip-win .v2-fpip-hud {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms ease;
+    }
+    .v2-pip-win:hover .v2-fpip-top-bar,
+    .v2-pip-win:hover .v2-fpip-hud,
+    .v2-pip-win.is-active .v2-fpip-top-bar,
+    .v2-pip-win.is-active .v2-fpip-hud,
+    .v2-pip-win.is-paused .v2-fpip-top-bar,
+    .v2-pip-win.is-paused .v2-fpip-hud,
+    .v2-pip-win.is-scrubbing .v2-fpip-top-bar,
+    .v2-pip-win.is-scrubbing .v2-fpip-hud {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .v2-pip-win .v2-fpip-top-bar {
+      justify-content: flex-end;
+    }
+  </style>
+</head>
+<body>
+  <div class="v2-pip-win" id="v2-pip-root">
+    <video class="v2-fpip-vid" id="v2-pip-video" playsinline autoplay loop></video>
+    <div class="v2-fpip-top-bar">
+      <div class="v2-fpip-top-right">
+        <button type="button" class="v2-fctrl-btn v2-fpip-top-btn" id="v2-pip-expand" aria-label="Pantalla completa" title="Pantalla completa" hidden>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+        <button type="button" class="v2-fctrl-btn v2-fpip-top-btn" id="v2-pip-close" aria-label="Cerrar PiP" title="Cerrar">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="v2-feed-player-bar v2-fpip-hud" role="group" aria-label="Controles PiP">
+      <div class="v2-feed-timeline-bar">
+        <div class="v2-feed-scrubber" data-fpip-scrubber id="v2-pip-scrubber" role="slider" aria-label="Línea de tiempo">
+          <div class="v2-feed-rail"><div class="v2-feed-progress" id="v2-pip-progress"></div><span class="v2-feed-thumb" id="v2-pip-thumb"></span></div>
+        </div>
+      </div>
+      <div class="v2-feed-ctrl-row">
+        <div class="v2-feed-ctrl-left">
+          <button type="button" class="v2-fctrl-btn" id="v2-pip-play" aria-label="Pausar o reanudar" title="Pausar / Reanudar"></button>
+        </div>
+        <div class="v2-feed-ctrl-right">
+          <span class="v2-feed-time" id="v2-pip-time">0:00</span>
+          <button type="button" class="v2-fctrl-btn v2-fctrl-cc" id="v2-pip-cc" aria-label="Subtítulos" title="Subtítulos (CC)" hidden>CC</button>
+          <button type="button" class="v2-fctrl-btn" id="v2-pip-mute" aria-label="Sonido" title="Sonido"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="/v2/pip.js"></script>
+</body>
+</html>

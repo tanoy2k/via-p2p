@@ -1,0 +1,53 @@
+name: Contribution gate
+
+# Checks pull requests from outside contributors, people and AI agents alike, against .github/agent-contrib.json and
+# reports through one comment, labels and the `contribution-gate` commit status (docs/agent-contributions.md).
+#
+# Why pull_request_target, and why it is safe here: labelling, commenting on, converting or closing a pull request from
+# a fork needs a write token, and only pull_request_target gets one for forks. In exchange, this workflow must never run
+# code from the pull request. So it:
+#   - checks out the base side only (no `ref`: on pull_request_target the checkout is the base commit), sparsely and
+#     without persisted credentials, and only the two files it uses;
+#   - runs scripts/contribution-gate.mjs from that checkout with Node built-ins only: no npm install, no build, no cache;
+#   - learns about the pull request (commits, files, patches, text) only through the GitHub API, as data;
+#   - passes no event field through ${{ }} into a shell command; the script reads the event file itself.
+# Keep it that way: test/contribution-gate.test.js fails if this file references the pull request head or runs npm.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+concurrency:
+  group: contribution-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Contribution gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read        # the base checkout and the pull request's commits and files
+      issues: write         # labels and the gate comment (pull requests are issues)
+      pull-requests: write  # convert to draft, close
+      statuses: write       # the contribution-gate commit status on the pull request head, used as a required check
+    steps:
+      - name: Check out the gate from the base branch (never the pull request)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/contribution-gate.mjs
+            /.github/agent-contrib.json
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      - name: Run the contribution gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/contribution-gate.mjs
