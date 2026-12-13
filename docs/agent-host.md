@@ -289,6 +289,18 @@ program of the same user, such as a calling front end of your own, can send one 
 `@nick` (see [Identity](identity.md#who-is-calling)). At most 30 rings a minute; the host never hands out a key.
 `askHostRing` in `ring.mjs` is the client side.
 
+A program that embeds the host (`createAgentHost`) can add operations of its own on the same socket with the
+`socketOps` option, `({ core, policy, memory, router }) => ({ [op]: async (request) => result })`. What to know:
+
+- **Validate the request yourself.** The handler gets the parsed request as sent; the host checks only `op` and
+  `network`. Requests are capped at 4096 characters (`socketMaxBytes` changes it).
+- **Limits.** Operations share one budget of 30 a minute, separate from the one for rings. A connection runs one
+  request, once.
+- **Answer.** `{ "ok": true, …result }` (a result's own `ok` is replaced), or `{ "ok": false, "error": code }`, where
+  `code` is the thrown error's string `code`, otherwise `failed`; no message or path is sent back.
+- **Time.** The connection is dropped after 20 s, but the handler is not stopped: keep it short or let it finish
+  on its own. `askHost` is the client side and waits 1.5 s by default (`timeoutMs`).
+
 ## What is not included
 
 - **Tools and actions.** The bundled brain cannot run commands, read or write files, browse or call APIs.

@@ -3230,7 +3230,10 @@ function stopCallRingtone() {
 }
 
 function startCallRingtone(kind = 'outgoing') {
-  stopCallRingtone();
+  // On Android an incoming ring is the native one: stopping it first would also remove its call notification, and
+  // starting it again for the same call keeps what already rings.
+  if (kind === 'incoming' && window.ViaAndroidApp?.startRingtone) { clearInterval(ringAudioTimer); ringAudioTimer = null; }
+  else stopCallRingtone();
   if (kind === 'incoming' && window.ViaAndroidApp?.startRingtone) {
     try {
       window.ViaAndroidApp.startRingtone(
@@ -3435,7 +3438,7 @@ async function showIncomingCallAlert(msg = {}) {
   document.getElementById('v2-inc-sub').textContent = withVideo ? 'Videollamada entrante' : 'Llamada de voz entrante';
   // Already answered from Android's notification while it was being verified: answer now, without ringing again.
   if (takeAcceptWhenReady(resolvedId)) { bar.hidden = false; callCommand('accept'); return; }
-  try { window.ViaAndroidApp?.ringIncoming?.(label, withVideo, resolvedId); } catch {}
+  try { window.ViaAndroidApp?.ringIncoming?.(label, withVideo, resolvedId, Boolean(own || contact || caller.verified)); } catch {}
   const qrSheet = document.getElementById('v2-inc-qr-sheet');
   if (qrSheet) qrSheet.hidden = true;
   const unBadge = document.getElementById('v2-inc-unscheduled');
@@ -6383,7 +6386,7 @@ function relayEnvLine() {
 
 // The app version the settings show. It must equal package.json's version (test/app-version.test.js checks it): the
 // Android and web cores do not report one.
-const VIA_APP_VERSION = '0.15.0';
+const VIA_APP_VERSION = '0.15.1';
 // Shown wherever the screen names the version, until 1.0.0 (the first stable release).
 const VIA_APP_CHANNEL = 'Beta';
 

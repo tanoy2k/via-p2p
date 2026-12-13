@@ -286,7 +286,8 @@ export function createAgentHost(options = {}) {
     housekeeping();
     let ring = null;
     if (files.ring) {
-      ring = await serveRing({ sign: (p) => core.signRing(p), network: tag, sock: files.ring })
+      const ops = typeof options.socketOps === 'function' ? options.socketOps({ core, policy, memory, router }) || {} : {};
+      ring = await serveRing({ sign: (p) => core.signRing(p), network: tag, sock: files.ring, ops, ...(options.socketMaxBytes ? { maxRequestBytes: options.socketMaxBytes } : {}) })
         .catch((e) => { say('ring-failed', { error: e.message }); return false; });
       if (ring) say('ring-serving', { sock: files.ring });
       else if (ring === null) say('ring-taken');

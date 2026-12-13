@@ -237,7 +237,8 @@ test('WebAppActivity: answering from the notification waits for the verified rin
   const web = code(await read('WebAppActivity.java'));
   const intent = body(web, 'protected void onNewIntent(Intent intent)');
   assert.doesNotMatch(intent, /postDelayed\([^;]*accept-incoming/);
-  assert.match(intent, /dispatchIncomingToWebView\(c, v, id, auth\);\s*webView\.evaluateJavascript\("window\.__viaAcceptWhenReady && window\.__viaAcceptWhenReady\("\s*\+ org\.json\.JSONObject\.quote\(id == null \? "" : id\) \+ "\);", null\);/);
+  assert.match(intent, /dispatchIncomingToWebView\(c, v, id, auth\);\s*acceptWhenReady\(id\);/);
+  assert.match(web, /window\.__viaAcceptWhenReady && window\.__viaAcceptWhenReady\("\s*\+ org\.json\.JSONObject\.quote\(id == null \? "" : id\)/);
 });
 
 test('an unverified native ring never shows an @-name and says "sin verificar" first; replayed call ids cannot end a live call', async () => {
@@ -249,4 +250,42 @@ test('an unverified native ring never shows an @-name and says "sin verificar" f
   assert.doesNotMatch(labels, /^import android/m, 'pure Java, tested in the interop harness (test/java-interop/ring-interop.mjs)');
   assert.match(src, /seenRingIds\.containsKey\(callId\)/);
   assert.match(src, /if \(!callId\.isEmpty\(\) && !ringPeer\.isEmpty\(\)\) seenRingIds\.put\(callId, Boolean\.TRUE\);/);
+});
+
+test('a re-ring pulse of the call already ringing never restarts the tone or the notification (no isPlaying check)', async () => {
+  const src = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/CallService.java'), 'utf8');
+  assert.doesNotMatch(src, /activeRingtone\.isPlaying\(\)/, 'isPlaying() reports false while ringing on some phones');
+  assert.match(src, /callId\.equals\(activeCallId\) && \(activeRingtone != null \|\| activeVibrator != null\)\) \{\s*return false;/);
+  assert.match(src, /repeat = !callId\.isEmpty\(\) && callId\.equals\(ringingCallId\) && callId\.equals\(activeCallId\)\s*&& mainHandler\.hasCallbacks\(ringTimeout\);/);
+  const pulse = src.indexOf('if (repeat) {'), start = src.indexOf('startNativeRingtone(CallService.this, callId);');
+  assert.ok(pulse > 0 && pulse < start, 'a repeat returns before the tone and the notification are started again');
+});
+
+test('the screen ring never re-posts a raw name over the native ring, and an unchecked name is marked', async () => {
+  const web = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/WebAppActivity.java'), 'utf8');
+  const v2 = await fs.readFile(path.resolve('renderer/v2/v2.js'), 'utf8');
+  const svc = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/CallService.java'), 'utf8');
+  assert.match(svc, /public static synchronized boolean startNativeRingtone/);
+  assert.match(web, /boolean started = CallService\.startNativeRingtone\(WebAppActivity\.this, callId\);\s*if \(started && !CallService\.activityInForeground\)/);
+  assert.match(web, /verified \? label : CallLabels\.unverified\(label\)/);
+  assert.match(v2, /ringIncoming\?\.\(label, withVideo, resolvedId, Boolean\(own \|\| contact \|\| caller\.verified\)\)/);
+  assert.match(svc, /callId\.equals\(activeCallId\)\s*&& mainHandler\.hasCallbacks\(ringTimeout\)/);
+});
+
+test('the call notification survives the screen taking over the ring, and comes back if it went missing', async () => {
+  const svc = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/CallService.java'), 'utf8');
+  const v2 = await fs.readFile(path.resolve('renderer/v2/v2.js'), 'utf8');
+  assert.match(svc, /if \(!activityInForeground && !callNotificationShown\(CallService\.this\)\) \{\s*showIncomingCallNotificationStatic\(CallService\.this, label, withVideo, callId, caller, ringAuth\);/);
+  assert.match(v2, /if \(kind === 'incoming' && window\.ViaAndroidApp\?\.startRingtone\) \{ clearInterval\(ringAudioTimer\); ringAudioTimer = null; \}\s*else stopCallRingtone\(\);/);
+});
+
+test('"Contestar" on the notification answers even when the page was not ready yet, and only the call it was tapped for', async () => {
+  const web = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/WebAppActivity.java'), 'utf8');
+  assert.doesNotMatch(web, /pendingIncomingAccept/, 'no bare flag that another ring could take');
+  assert.match(web, /intent\.removeExtra\("action_accept_call"\);\s*if \(pendingIncomingCallId != null && !pendingIncomingCallId\.isEmpty\(\)\) pendingAcceptCallId = pendingIncomingCallId;/);
+  assert.match(web, /\} else if \(c != null && id != null && !id\.isEmpty\(\)\) \{[\s\S]{0,400}pendingAcceptCallId = id;/);
+  assert.match(web, /dispatchIncomingToWebView\(c, v, id, auth\);\s*if \(acceptId != null && acceptId\.equals\(id\)\) acceptWhenReady\(id\);/);
+  assert.match(web, /if \(webView == null \|\| !pageLoaded\) \{[\s\S]{0,200}if \(pendingAcceptCallId != null && !pendingAcceptCallId\.equals\(callId\)\) return;/, 'a second ring during the load never replaces the answered one');
+  assert.match(web, /act\.pendingIncomingCaller = null;\s*act\.pendingAcceptCallId = null;/, 'a hangup clears the pending answer');
+  assert.match(web, /removeExtra\("action_decline_call"\);\s*pendingAcceptCallId = null;/);
 });

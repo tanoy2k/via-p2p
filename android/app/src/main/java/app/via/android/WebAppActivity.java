@@ -427,6 +427,9 @@ public class WebAppActivity extends ComponentActivity {
     private boolean pendingIncomingVideo;
     private String pendingIncomingCallId;
     private String pendingIncomingAuth;
+    // "Contestar" tapped before the page was ready (cold start, or the activity still loading): the id of that call,
+    // answered once the page is ready. Bound to that call only: another ring meanwhile never takes it.
+    private String pendingAcceptCallId;
     private String pendingDeepLink;
     private String pendingShareJson;
     private String pendingNavScreen;
@@ -542,6 +545,7 @@ public class WebAppActivity extends ComponentActivity {
         if (act != null && act.webView != null) {
             act.runOnUiThread(() -> {
                 act.pendingIncomingCaller = null;
+                act.pendingAcceptCallId = null;
                 if (act.webView != null) {
                     act.webView.evaluateJavascript("window.__viaNativeHangup && window.__viaNativeHangup();", null);
                 }
@@ -974,12 +978,16 @@ public class WebAppActivity extends ComponentActivity {
             }
 
             @JavascriptInterface
-            public void ringIncoming(String bt, String callerName, boolean withVideo, String callId) {
+            // label: what the screen shows; verified: the screen checked who calls (a contact, a signed @nick or this
+            // account). A call the native service is already ringing keeps its own notification (its label and ring
+            // auth); otherwise an unchecked name is shown as "Sin verificar · name", never as the raw text sent.
+            public void ringIncoming(String bt, String label, boolean withVideo, String callId, boolean verified) {
                 if (!bridgeOk(bt, "ringIncoming")) return;
                 runOnUiThread(() -> {
-                    CallService.startNativeRingtone(WebAppActivity.this, callId);
-                    if (!CallService.activityInForeground) {
-                        CallService.showIncomingCallNotificationStatic(WebAppActivity.this, callerName, withVideo, callId);
+                    boolean started = CallService.startNativeRingtone(WebAppActivity.this, callId);
+                    if (started && !CallService.activityInForeground) {
+                        CallService.showIncomingCallNotificationStatic(WebAppActivity.this,
+                                verified ? label : CallLabels.unverified(label), withVideo, callId);
                     }
                 });
             }
@@ -1918,9 +1926,12 @@ public class WebAppActivity extends ComponentActivity {
                     boolean v = pendingIncomingVideo;
                     String id = pendingIncomingCallId;
                     String auth = pendingIncomingAuth;
+                    String acceptId = pendingAcceptCallId;
                     pendingIncomingCaller = null;
                     pendingIncomingAuth = null;
+                    pendingAcceptCallId = null;
                     dispatchIncomingToWebView(c, v, id, auth);
+                    if (acceptId != null && acceptId.equals(id)) acceptWhenReady(id);
                 }
                 if (pendingDeepLink != null) {
                     String dl = pendingDeepLink;
@@ -2214,6 +2225,7 @@ public class WebAppActivity extends ComponentActivity {
         if (intent != null && !ownCall) stripCallExtras(intent);
         if (ownCall && intent.getBooleanExtra("action_decline_call", false)) {
             intent.removeExtra("action_decline_call");
+            pendingAcceptCallId = null;
             CallService.stopNativeRingtone(this);
             if (webView != null) {
                 webView.evaluateJavascript("document.querySelector('[data-v2-call=\"reject-incoming\"]')?.click();", null);
@@ -2229,10 +2241,14 @@ public class WebAppActivity extends ComponentActivity {
             String auth = intent.getStringExtra("incoming_auth");
             if (c != null && webView != null && pageLoaded) {
                 dispatchIncomingToWebView(c, v, id, auth);
-                // The screen verifies the ring before its incoming bar shows (up to 1.5 s, or a re-ring later): it
-                // answers this call as soon as the bar is up (v2.js window.__viaAcceptWhenReady, with its own timeout).
-                webView.evaluateJavascript("window.__viaAcceptWhenReady && window.__viaAcceptWhenReady("
-                        + org.json.JSONObject.quote(id == null ? "" : id) + ");", null);
+                acceptWhenReady(id);
+            } else if (c != null && id != null && !id.isEmpty()) {
+                // The page is still loading: answer this call once it is ready (onPageFinished).
+                pendingIncomingCaller = c;
+                pendingIncomingVideo = v;
+                pendingIncomingCallId = id;
+                pendingIncomingAuth = auth;
+                pendingAcceptCallId = id;
             }
             return;
         }
@@ -2373,6 +2389,14 @@ public class WebAppActivity extends ComponentActivity {
         super.onDestroy();
     }
 
+    // The screen verifies the ring before its incoming bar shows (up to 1.5 s, or a re-ring later): it answers this
+    // call as soon as the bar is up (v2.js window.__viaAcceptWhenReady, with its own timeout).
+    private void acceptWhenReady(String id) {
+        if (webView == null) return;
+        webView.evaluateJavascript("window.__viaAcceptWhenReady && window.__viaAcceptWhenReady("
+                + org.json.JSONObject.quote(id == null ? "" : id) + ");", null);
+    }
+
     private void captureIncomingIntent(Intent intent) {
         if (intent == null) return;
         String dataStr = intent.getDataString();
@@ -2397,6 +2421,12 @@ public class WebAppActivity extends ComponentActivity {
             pendingIncomingAuth = intent.getStringExtra("incoming_auth");
             intent.removeExtra("incoming_caller");
             intent.removeExtra("incoming_auth");
+            // Opened by the notification's "Contestar" (cold start): the ring stops now, the answer waits for the page.
+            if (intent.getBooleanExtra("action_accept_call", false)) {
+                intent.removeExtra("action_accept_call");
+                if (pendingIncomingCallId != null && !pendingIncomingCallId.isEmpty()) pendingAcceptCallId = pendingIncomingCallId;
+                CallService.stopNativeRingtone(this);
+            }
         }
     }
 
@@ -2466,6 +2496,8 @@ public class WebAppActivity extends ComponentActivity {
     /** auth: the ring's auth as raw JSON text, or ""/null. Passed as a string; v2.js parses and verifies it. */
     private void dispatchIncomingToWebView(String caller, boolean withVideo, String callId, String auth) {
         if (webView == null || !pageLoaded) {
+            // The call the person already answered stays the pending one: another ring never replaces it.
+            if (pendingAcceptCallId != null && !pendingAcceptCallId.equals(callId)) return;
             pendingIncomingCaller = caller;
             pendingIncomingVideo = withVideo;
             pendingIncomingCallId = callId;

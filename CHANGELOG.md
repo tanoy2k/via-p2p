@@ -9,6 +9,18 @@ is 0.x, minor versions may break compatibility.
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-13
+
+### Fixed
+- **Android rings again for an incoming call:** each repeat of the caller's ring (every ~2.5 s) restarted the tone
+  and removed and re-posted the call notification, because some phones report the tone as not playing while it
+  plays. The phone stayed silent and the notification blinked. A repeat of the call already ringing now leaves the
+  tone, the notification and the 50 s timeout as they are.
+
+### Added
+- **Agent host:** a host can add its own operations to the ring socket (`socketOps`); they get the same network
+  check and rate limit as `ring`. See [Agent host](docs/agent-host.md).
+
 ## [0.15.0] - 2026-12-12
 
 Public beta. Earlier builds were 1.x preview builds.

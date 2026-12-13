@@ -114,9 +114,13 @@ public class CallService extends Service {
     private long reconnectDelayMs = 1500L;
     private boolean destroyed = false;
 
-    public static synchronized void startNativeRingtone(Context ctx, String callId) {
-        if (callId != null && !callId.isEmpty() && callId.equals(activeCallId) && activeRingtone != null && activeRingtone.isPlaying()) {
-            return;
+    /** Returns false when this call was already ringing (nothing was started again). */
+    public static synchronized boolean startNativeRingtone(Context ctx, String callId) {
+        // The same call rings again every ~2.5 s: keep what is already ringing. Never ask Ringtone.isPlaying(): on some
+        // phones (Android 16) it reports false while it plays, and restarting each pulse stopped the tone and cancelled
+        // the call notification every time, so the phone never rang.
+        if (callId != null && !callId.isEmpty() && callId.equals(activeCallId) && (activeRingtone != null || activeVibrator != null)) {
+            return false;
         }
         stopNativeRingtone(ctx);
         activeCallId = callId != null ? callId : "";
@@ -159,6 +163,18 @@ public class CallService extends Service {
         } catch (Throwable t) {
             Log.w(TAG, "Vibrator error", t);
         }
+        return true;
+    }
+
+    static boolean callNotificationShown(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+            for (android.service.notification.StatusBarNotification n : nm.getActiveNotifications()) {
+                if (n.getId() == NOTIF_CALL_ID) return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     public static synchronized void stopNativeRingtone(Context ctx) {
@@ -1007,6 +1023,21 @@ public class CallService extends Service {
                                 lastRingCallId = callId;
                                 lastRingPeer = ringPeer;
                                 if (!callId.isEmpty() && !ringPeer.isEmpty()) seenRingIds.put(callId, Boolean.TRUE);
+                            }
+                            boolean repeat;
+                            synchronized (CallService.class) {
+                                repeat = !callId.isEmpty() && callId.equals(ringingCallId) && callId.equals(activeCallId)
+                                        && mainHandler.hasCallbacks(ringTimeout);
+                            }
+                            if (repeat) {
+                                // A re-ring pulse of the call already ringing: the tone, the 50 s timeout and the
+                                // notification stay as they are (posting it again made it vanish and come back). Only
+                                // a missing notification is posted again, e.g. the app went to the background mid-ring.
+                                if (!activityInForeground && !callNotificationShown(CallService.this)) {
+                                    showIncomingCallNotificationStatic(CallService.this, label, withVideo, callId, caller, ringAuth);
+                                }
+                                WebAppActivity.deliverIncomingFromService(caller, withVideo, callId, ringAuth);
+                                return;
                             }
                             startNativeRingtone(CallService.this, callId);
                             // Stop ringing after 50 s even if the caller's 'cancel' never arrives (same as the screen).
