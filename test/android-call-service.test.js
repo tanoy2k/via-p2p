@@ -237,7 +237,8 @@ test('WebAppActivity: answering from the notification waits for the verified rin
   const web = code(await read('WebAppActivity.java'));
   const intent = body(web, 'protected void onNewIntent(Intent intent)');
   assert.doesNotMatch(intent, /postDelayed\([^;]*accept-incoming/);
-  assert.match(intent, /dispatchIncomingToWebView\(c, v, id, auth\);\s*webView\.evaluateJavascript\("window\.__viaAcceptWhenReady && window\.__viaAcceptWhenReady\("\s*\+ org\.json\.JSONObject\.quote\(id == null \? "" : id\) \+ "\);", null\);/);
+  assert.match(intent, /dispatchIncomingToWebView\(c, v, id, auth\);\s*acceptWhenReady\(id\);/);
+  assert.match(web, /window\.__viaAcceptWhenReady && window\.__viaAcceptWhenReady\("\s*\+ org\.json\.JSONObject\.quote\(id == null \? "" : id\)/);
 });
 
 test('an unverified native ring never shows an @-name and says "sin verificar" first; replayed call ids cannot end a live call', async () => {
@@ -276,4 +277,11 @@ test('the call notification survives the screen taking over the ring, and comes 
   const v2 = await fs.readFile(path.resolve('renderer/v2/v2.js'), 'utf8');
   assert.match(svc, /if \(!activityInForeground && !callNotificationShown\(CallService\.this\)\) \{\s*showIncomingCallNotificationStatic\(CallService\.this, label, withVideo, callId, caller, ringAuth\);/);
   assert.match(v2, /if \(kind === 'incoming' && window\.ViaAndroidApp\?\.startRingtone\) \{ clearInterval\(ringAudioTimer\); ringAudioTimer = null; \}\s*else stopCallRingtone\(\);/);
+});
+
+test('"Contestar" on the notification answers even when the page was not ready yet (cold start or still loading)', async () => {
+  const web = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/WebAppActivity.java'), 'utf8');
+  assert.match(web, /if \(intent\.getBooleanExtra\("action_accept_call", false\)\) \{\s*intent\.removeExtra\("action_accept_call"\);\s*pendingIncomingAccept = true;/);
+  assert.match(web, /\} else if \(c != null\) \{[\s\S]{0,400}pendingIncomingAccept = true;/);
+  assert.match(web, /dispatchIncomingToWebView\(c, v, id, auth\);\s*if \(accept\) acceptWhenReady\(id\);/);
 });

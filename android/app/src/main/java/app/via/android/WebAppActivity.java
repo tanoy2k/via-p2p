@@ -427,6 +427,8 @@ public class WebAppActivity extends ComponentActivity {
     private boolean pendingIncomingVideo;
     private String pendingIncomingCallId;
     private String pendingIncomingAuth;
+    // "Contestar" tapped before the page was ready (cold start, or the activity still loading): answer once it is.
+    private boolean pendingIncomingAccept;
     private String pendingDeepLink;
     private String pendingShareJson;
     private String pendingNavScreen;
@@ -1922,9 +1924,12 @@ public class WebAppActivity extends ComponentActivity {
                     boolean v = pendingIncomingVideo;
                     String id = pendingIncomingCallId;
                     String auth = pendingIncomingAuth;
+                    boolean accept = pendingIncomingAccept;
                     pendingIncomingCaller = null;
                     pendingIncomingAuth = null;
+                    pendingIncomingAccept = false;
                     dispatchIncomingToWebView(c, v, id, auth);
+                    if (accept) acceptWhenReady(id);
                 }
                 if (pendingDeepLink != null) {
                     String dl = pendingDeepLink;
@@ -2233,10 +2238,14 @@ public class WebAppActivity extends ComponentActivity {
             String auth = intent.getStringExtra("incoming_auth");
             if (c != null && webView != null && pageLoaded) {
                 dispatchIncomingToWebView(c, v, id, auth);
-                // The screen verifies the ring before its incoming bar shows (up to 1.5 s, or a re-ring later): it
-                // answers this call as soon as the bar is up (v2.js window.__viaAcceptWhenReady, with its own timeout).
-                webView.evaluateJavascript("window.__viaAcceptWhenReady && window.__viaAcceptWhenReady("
-                        + org.json.JSONObject.quote(id == null ? "" : id) + ");", null);
+                acceptWhenReady(id);
+            } else if (c != null) {
+                // The page is still loading: answer once it is ready (onPageFinished).
+                pendingIncomingCaller = c;
+                pendingIncomingVideo = v;
+                pendingIncomingCallId = id;
+                pendingIncomingAuth = auth;
+                pendingIncomingAccept = true;
             }
             return;
         }
@@ -2377,6 +2386,14 @@ public class WebAppActivity extends ComponentActivity {
         super.onDestroy();
     }
 
+    // The screen verifies the ring before its incoming bar shows (up to 1.5 s, or a re-ring later): it answers this
+    // call as soon as the bar is up (v2.js window.__viaAcceptWhenReady, with its own timeout).
+    private void acceptWhenReady(String id) {
+        if (webView == null) return;
+        webView.evaluateJavascript("window.__viaAcceptWhenReady && window.__viaAcceptWhenReady("
+                + org.json.JSONObject.quote(id == null ? "" : id) + ");", null);
+    }
+
     private void captureIncomingIntent(Intent intent) {
         if (intent == null) return;
         String dataStr = intent.getDataString();
@@ -2401,6 +2418,12 @@ public class WebAppActivity extends ComponentActivity {
             pendingIncomingAuth = intent.getStringExtra("incoming_auth");
             intent.removeExtra("incoming_caller");
             intent.removeExtra("incoming_auth");
+            // Opened by the notification's "Contestar" (cold start): the ring stops now, the answer waits for the page.
+            if (intent.getBooleanExtra("action_accept_call", false)) {
+                intent.removeExtra("action_accept_call");
+                pendingIncomingAccept = true;
+                CallService.stopNativeRingtone(this);
+            }
         }
     }
 
