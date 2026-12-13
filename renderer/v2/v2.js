@@ -3230,7 +3230,10 @@ function stopCallRingtone() {
 }
 
 function startCallRingtone(kind = 'outgoing') {
-  stopCallRingtone();
+  // On Android an incoming ring is the native one: stopping it first would also remove its call notification, and
+  // starting it again for the same call keeps what already rings.
+  if (kind === 'incoming' && window.ViaAndroidApp?.startRingtone) { clearInterval(ringAudioTimer); ringAudioTimer = null; }
+  else stopCallRingtone();
   if (kind === 'incoming' && window.ViaAndroidApp?.startRingtone) {
     try {
       window.ViaAndroidApp.startRingtone(

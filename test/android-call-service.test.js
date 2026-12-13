@@ -270,3 +270,10 @@ test('the screen ring never re-posts a raw name over the native ring, and an unc
   assert.match(v2, /ringIncoming\?\.\(label, withVideo, resolvedId, Boolean\(own \|\| contact \|\| caller\.verified\)\)/);
   assert.match(svc, /callId\.equals\(activeCallId\)\s*&& mainHandler\.hasCallbacks\(ringTimeout\)/);
 });
+
+test('the call notification survives the screen taking over the ring, and comes back if it went missing', async () => {
+  const svc = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/CallService.java'), 'utf8');
+  const v2 = await fs.readFile(path.resolve('renderer/v2/v2.js'), 'utf8');
+  assert.match(svc, /if \(!activityInForeground && !callNotificationShown\(CallService\.this\)\) \{\s*showIncomingCallNotificationStatic\(CallService\.this, label, withVideo, callId, caller, ringAuth\);/);
+  assert.match(v2, /if \(kind === 'incoming' && window\.ViaAndroidApp\?\.startRingtone\) \{ clearInterval\(ringAudioTimer\); ringAudioTimer = null; \}\s*else stopCallRingtone\(\);/);
+});

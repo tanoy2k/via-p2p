@@ -166,6 +166,17 @@ public class CallService extends Service {
         return true;
     }
 
+    static boolean callNotificationShown(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+            for (android.service.notification.StatusBarNotification n : nm.getActiveNotifications()) {
+                if (n.getId() == NOTIF_CALL_ID) return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     public static synchronized void stopNativeRingtone(Context ctx) {
         activeCallId = "";
         try {
@@ -1020,7 +1031,11 @@ public class CallService extends Service {
                             }
                             if (repeat) {
                                 // A re-ring pulse of the call already ringing: the tone, the 50 s timeout and the
-                                // notification stay as they are (posting it again made it vanish and come back).
+                                // notification stay as they are (posting it again made it vanish and come back). Only
+                                // a missing notification is posted again, e.g. the app went to the background mid-ring.
+                                if (!activityInForeground && !callNotificationShown(CallService.this)) {
+                                    showIncomingCallNotificationStatic(CallService.this, label, withVideo, callId, caller, ringAuth);
+                                }
                                 WebAppActivity.deliverIncomingFromService(caller, withVideo, callId, ringAuth);
                                 return;
                             }
