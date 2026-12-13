@@ -79,6 +79,42 @@ public class CallService extends Service {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Boolean> e) { return size() > 64; }
     };
     private static String answeredCallId = "";
+    /**
+     * The incoming call answered here (notification "Contestar", the screen's answer) until the screen reports it live
+     * and then until it ends: a late ring pulse of it never rings again, re-arms the ring timeout or re-posts the
+     * notification, and a late reject of it is ignored (CallLifecycle). Under the class lock.
+     */
+    private static String answeredPendingCallId = "";
+    private static long answeredPendingAt = 0L;
+
+    /** The call answered here, or "" (expired, or none). Under the class lock. */
+    private static String answeredIdLocked() {
+        return CallLifecycle.answeredId(answeredPendingCallId, answeredPendingAt, System.currentTimeMillis());
+    }
+
+    /** The live call's id, or "" when unknown. */
+    static synchronized String liveCallId() {
+        return liveCallIdLocked();
+    }
+
+    /** One line, content-free: "Call end: <reason> <callId>" (CallLifecycle.endLine). */
+    static void logCallEnd(String reason, String callId) {
+        Log.i(TAG, CallLifecycle.endLine(reason, callId));
+    }
+
+    /**
+     * A local answer (notification, screen, the screen's deferred answer): the ring stops, its 50 s timeout is
+     * cancelled, and the call is marked answered so the caller's next ring pulses of it are not a new ring.
+     */
+    public static void markAnswered(Context ctx, String callId) {
+        String id = callId != null ? callId : "";
+        synchronized (CallService.class) {
+            if (!id.isEmpty()) { answeredPendingCallId = id; answeredPendingAt = System.currentTimeMillis(); }
+        }
+        CallService svc = activeServiceInstance;
+        if (svc != null) svc.mainHandler.removeCallbacks(svc.ringTimeout);
+        stopNativeRingtone(ctx);
+    }
 
     /** The live call's id, or "" when unknown. Under the class lock. */
     private static String liveCallIdLocked() {
@@ -100,16 +136,20 @@ public class CallService extends Service {
      */
     private final Runnable ringTimeout = () -> {
         String id = ringingCallId;
-        boolean stillRinging, live;
+        boolean stillRinging, tellScreen;
         synchronized (CallService.class) {
-            stillRinging = !id.isEmpty() && id.equals(activeCallId);
-            live = call.active;
-            if (stillRinging && !live && id.equals(lastRingCallId)) lastRingCallId = "";
+            String answered = answeredIdLocked();
+            stillRinging = CallLifecycle.ringTimeoutStops(id, activeCallId, answered);
+            tellScreen = CallLifecycle.ringTimeoutTellsScreen(id, activeCallId, answered, call.active);
+            if (tellScreen && id.equals(lastRingCallId)) lastRingCallId = "";
         }
         if (!stillRinging) return;
-        Log.i(TAG, "Incoming call " + id + " unanswered for " + (RING_IN_MS / 1000) + " s: stop ringing");
+        Log.i(TAG, "Incoming call " + CallLifecycle.logId(id) + " unanswered for " + (RING_IN_MS / 1000) + " s: stop ringing");
         stopNativeRingtone(CallService.this);
-        if (!live) WebAppActivity.deliverHangupFromService(id);
+        if (tellScreen) {
+            logCallEnd("native-ring-timeout", id);
+            WebAppActivity.deliverHangupFromService(id, "native-ring-timeout");
+        }
     };
     private long reconnectDelayMs = 1500L;
     private boolean destroyed = false;
@@ -402,11 +442,13 @@ public class CallService extends Service {
 
     /** The incoming call being answered: the one ringing now, else the last one rung (answering stops the ring first). */
     private static String ringIdForAnswer() {
-        return !activeCallId.isEmpty() ? activeCallId : lastRingCallId;
+        if (!activeCallId.isEmpty()) return activeCallId;
+        String answered = answeredIdLocked();
+        return !answered.isEmpty() ? answered : lastRingCallId;
     }
 
     private static void resetCall() {
-        if (call.active) { answeredCallId = ""; lastRingCallId = ""; }
+        if (call.active) { answeredCallId = ""; lastRingCallId = ""; answeredPendingCallId = ""; answeredPendingAt = 0L; }
         call.active = false; call.video = false; call.muted = false; call.phase = ""; call.peer = ""; call.connectedAt = 0;
     }
 
@@ -771,6 +813,7 @@ public class CallService extends Service {
                 WebAppActivity.onCallStateChanged();
             }
         } else if (ACTION_CALL_HANGUP.equals(action)) {
+            logCallEnd("local-hangup", liveCallId());
             WebAppActivity.runCallControl("hangup");
             setActiveCallNotification(this, false, "", false);
         }
@@ -973,6 +1016,9 @@ public class CallService extends Service {
                     String type = obj.optString("type", "");
                     String callId = obj.optString("callId", "");
                     if ("ring".equals(type)) {
+                        // Every caller names its call (v2.js, the voicebot): a ring without an id could never be
+                        // stopped by id (cancel, timeout), so it never rings.
+                        if (callId.isEmpty()) { Log.i(TAG, "Ring without a call id: ignored"); return; }
                         String caller = obj.optString("callerName", "Contacto Vía");
                         boolean withVideo = obj.optBoolean("withVideo", false);
                         // The caller's signed @nick (docs/identity.md): passed whole to the screen, which verifies it
@@ -998,7 +1044,7 @@ public class CallService extends Service {
                         // "Solo contactos": only a verified contact (or a device of this account) rings here; the
                         // screen, if open, decides the rest (an invitation for a verified @nick, a quiet decline otherwise).
                         if (contactsOnly(CallService.this) && !ownAccount && !knownContactNick(verifiedNick)) {
-                            Log.i(TAG, "Ring " + callId + " not rung: calls from contacts only");
+                            Log.i(TAG, "Ring " + CallLifecycle.logId(callId) + " not rung: calls from contacts only");
                             mainHandler.post(() -> WebAppActivity.deliverIncomingFromService(caller, withVideo, callId, ringAuth));
                             return;
                         }
@@ -1010,13 +1056,14 @@ public class CallService extends Service {
                                 boolean samePeer = !ringPeer.isEmpty() && ringPeer.equals(livePeer);
                                 // The ring repeats every ~2.5 s until answered: a repeat of the call we are in is not a new call.
                                 if (call.active && (!samePeer || callId.isEmpty() || callId.equals(lastRingCallId) || seenRingIds.containsKey(callId))) {
-                                    Log.i(TAG, "Ring " + callId + " ignored: a call is live");
+                                    Log.i(TAG, "Ring " + CallLifecycle.logId(callId) + " ignored: a call is live");
                                     return;
                                 }
                                 if (call.active) {
                                     // The same person calls again: the call we think is live is gone on their side
                                     // (closed without a hangup, timers frozen while the phone sleeps). End it, ring.
-                                    Log.i(TAG, "Ring " + callId + " from the live call's peer: ending the stale call");
+                                    Log.i(TAG, "Ring " + CallLifecycle.logId(callId) + " from the live call's peer: ending the stale call");
+                                    logCallEnd("other", liveCallIdLocked());
                                     WebAppActivity.runCallControl("hangup");
                                     call.active = false;
                                 }
@@ -1024,12 +1071,19 @@ public class CallService extends Service {
                                 lastRingPeer = ringPeer;
                                 if (!callId.isEmpty() && !ringPeer.isEmpty()) seenRingIds.put(callId, Boolean.TRUE);
                             }
-                            boolean repeat;
+                            String pulse;
                             synchronized (CallService.class) {
-                                repeat = !callId.isEmpty() && callId.equals(ringingCallId) && callId.equals(activeCallId)
-                                        && mainHandler.hasCallbacks(ringTimeout);
+                                pulse = CallLifecycle.ringPulse(callId, ringingCallId, activeCallId,
+                                        mainHandler.hasCallbacks(ringTimeout), answeredIdLocked());
                             }
-                            if (repeat) {
+                            if (CallLifecycle.RING_ANSWERED.equals(pulse)) {
+                                // A late pulse of the call answered here (the caller re-rings until it sees the
+                                // answer): no tone, no 50 s timeout, no notification. The screen still gets it, so
+                                // it can verify the ring and answer it.
+                                WebAppActivity.deliverIncomingFromService(caller, withVideo, callId, ringAuth);
+                                return;
+                            }
+                            if (CallLifecycle.RING_REPEAT.equals(pulse)) {
                                 // A re-ring pulse of the call already ringing: the tone, the 50 s timeout and the
                                 // notification stay as they are (posting it again made it vanish and come back). Only
                                 // a missing notification is posted again, e.g. the app went to the background mid-ring.
@@ -1051,29 +1105,28 @@ public class CallService extends Service {
                         });
                     } else if ("cancel".equals(type) || "hangup".equals(type) || "reject".equals(type) || "answer".equals(type)) {
                         mainHandler.post(() -> {
-                            // Each message acts only on its own call: an empty callId (older peers) acts on any.
-                            boolean anyId = callId.isEmpty();
-                            boolean stopsRing, live, endsLive;
+                            // Each message acts only on its own call (CallLifecycle.signal): another call id never
+                            // ends the live call, nothing rings unless a call rings here, and a late reject of a call
+                            // answered here is ignored.
+                            CallLifecycle.Effect fx;
                             synchronized (CallService.class) {
-                                stopsRing = anyId || activeCallId.isEmpty() || callId.equals(activeCallId);
-                                live = call.active;
-                                String liveId = liveCallIdLocked();
-                                endsLive = live && (anyId || liveId.isEmpty() || callId.equals(liveId));
+                                String out = activeOutgoingCallId;
+                                fx = CallLifecycle.signal(type, callId, activeCallId, call.active, liveCallIdLocked(),
+                                        out != null && !out.isEmpty(), call.connected(), answeredIdLocked());
+                                if (fx.endsRing && (callId.isEmpty() || callId.equals(lastRingCallId))) lastRingCallId = "";
+                                if (fx.clearsAnswered) { answeredPendingCallId = ""; answeredPendingAt = 0L; }
                             }
-                            if (stopsRing) {
+                            if (fx.stopsRing) {
                                 mainHandler.removeCallbacks(ringTimeout);
                                 stopNativeRingtone(CallService.this);
                             }
-                            if ("hangup".equals(type) || "cancel".equals(type) || "reject".equals(type)) {
-                                if (endsLive) {
-                                    setActiveCallNotification(CallService.this, false, "", false);
-                                    WebAppActivity.deliverHangupFromService(callId);
-                                } else if (!live && stopsRing) {
-                                    synchronized (CallService.class) {
-                                        if (anyId || callId.equals(lastRingCallId)) lastRingCallId = "";
-                                    }
-                                    WebAppActivity.deliverHangupFromService(callId);
-                                }
+                            if (fx.endsLive) {
+                                logCallEnd(fx.reason, callId);
+                                setActiveCallNotification(CallService.this, false, "", false);
+                                WebAppActivity.deliverHangupFromService(callId, fx.reason);
+                            } else if (fx.endsRing) {
+                                logCallEnd(fx.reason, callId);
+                                WebAppActivity.deliverHangupFromService(callId, fx.reason);
                             }
                         });
                     }

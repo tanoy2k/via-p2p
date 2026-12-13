@@ -540,17 +540,28 @@ public class WebAppActivity extends ComponentActivity {
         }
     }
 
-    public static void deliverHangupFromService(String callId) {
+    /**
+     * CallService ended a call (remote cancel/hangup/reject, its ring timeout): the screen gets the call id and the
+     * reason, and ends only that call (v2.js __viaNativeHangup ignores another id). A pending ring or answer is
+     * dropped only when it is that call (or the message named none).
+     */
+    public static void deliverHangupFromService(String callId, String reason) {
         WebAppActivity act = activeInstance;
+        String id = callId != null ? callId : "";
         if (act != null && act.webView != null) {
             act.runOnUiThread(() -> {
-                act.pendingIncomingCaller = null;
-                act.pendingAcceptCallId = null;
-                if (act.webView != null) {
-                    act.webView.evaluateJavascript("window.__viaNativeHangup && window.__viaNativeHangup();", null);
-                }
+                if (id.isEmpty() || id.equals(act.pendingIncomingCallId)) act.pendingIncomingCaller = null;
+                if (id.isEmpty() || id.equals(act.pendingAcceptCallId)) act.pendingAcceptCallId = null;
+                if (act.webView != null) act.webView.evaluateJavascript(nativeHangupJs(id, reason), null);
             });
         }
+    }
+
+    /** window.__viaNativeHangup(callId, reason), both quoted. */
+    static String nativeHangupJs(String callId, String reason) {
+        return "window.__viaNativeHangup && window.__viaNativeHangup("
+                + org.json.JSONObject.quote(callId == null ? "" : callId) + ","
+                + org.json.JSONObject.quote(CallLifecycle.reason(reason)) + ");";
     }
 
     /**
@@ -564,7 +575,7 @@ public class WebAppActivity extends ComponentActivity {
                 ? "(window.__viaCallCommand ? window.__viaCallCommand('video') : document.getElementById('v2-call-cam-btn')?.click());"
                 : "mute".equals(what)
                 ? "document.querySelector('[data-v2-call=\"mute\"]')?.click();"
-                : "(function(){var b=document.querySelector('[data-v2-call=\"hangup\"]');if(b)b.click();else if(window.__viaNativeHangup)window.__viaNativeHangup();})();";
+                : "(function(){var b=document.querySelector('[data-v2-call=\"hangup\"]');if(b)b.click();else if(window.__viaNativeHangup)window.__viaNativeHangup('','local-hangup');})();";
         act.runOnUiThread(() -> { if (act.webView != null) act.webView.evaluateJavascript(js, null); });
         return true;
     }
@@ -990,6 +1001,13 @@ public class WebAppActivity extends ComponentActivity {
                                 verified ? label : CallLabels.unverified(label), withVideo, callId);
                     }
                 });
+            }
+
+            /** The screen answers an incoming call (its own button, or the deferred answer from the notification). */
+            @JavascriptInterface
+            public void answeringCall(String bt, String callId) {
+                if (!bridgeOk(bt, "answeringCall")) return;
+                runOnUiThread(() -> CallService.markAnswered(WebAppActivity.this, callId));
             }
 
             @JavascriptInterface
@@ -2226,6 +2244,7 @@ public class WebAppActivity extends ComponentActivity {
         if (ownCall && intent.getBooleanExtra("action_decline_call", false)) {
             intent.removeExtra("action_decline_call");
             pendingAcceptCallId = null;
+            CallService.logCallEnd("local-decline", intent.getStringExtra("incoming_call_id"));
             CallService.stopNativeRingtone(this);
             if (webView != null) {
                 webView.evaluateJavascript("document.querySelector('[data-v2-call=\"reject-incoming\"]')?.click();", null);
@@ -2234,10 +2253,11 @@ public class WebAppActivity extends ComponentActivity {
         }
         if (ownCall && intent.getBooleanExtra("action_accept_call", false)) {
             intent.removeExtra("action_accept_call");
-            CallService.stopNativeRingtone(this);
             String c = intent.getStringExtra("incoming_caller");
             boolean v = intent.getBooleanExtra("incoming_video", false);
             String id = intent.getStringExtra("incoming_call_id");
+            // Answered: the ring and its 50 s timeout stop, and the caller's next pulses of this call do not ring.
+            CallService.markAnswered(this, id);
             String auth = intent.getStringExtra("incoming_auth");
             if (c != null && webView != null && pageLoaded) {
                 dispatchIncomingToWebView(c, v, id, auth);
@@ -2254,9 +2274,10 @@ public class WebAppActivity extends ComponentActivity {
         }
         if (ownCall && intent.getBooleanExtra("action_hangup_call", false)) {
             intent.removeExtra("action_hangup_call");
+            CallService.logCallEnd("local-hangup", CallService.liveCallId());
             CallService.setActiveCallNotification(this, false, "", false);
             if (webView != null) {
-                webView.evaluateJavascript("window.__viaNativeHangup && window.__viaNativeHangup();", null);
+                webView.evaluateJavascript(nativeHangupJs("", "local-hangup"), null);
             }
             return;
         }
@@ -2425,7 +2446,8 @@ public class WebAppActivity extends ComponentActivity {
             if (intent.getBooleanExtra("action_accept_call", false)) {
                 intent.removeExtra("action_accept_call");
                 if (pendingIncomingCallId != null && !pendingIncomingCallId.isEmpty()) pendingAcceptCallId = pendingIncomingCallId;
-                CallService.stopNativeRingtone(this);
+                // Answered (cold start): the ring and its timeout stop, and later pulses of this call do not ring.
+                CallService.markAnswered(this, pendingIncomingCallId);
             }
         }
     }

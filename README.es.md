@@ -113,9 +113,9 @@ Las versiones se compilan solo para Apple Silicon. Como la app no está firmada,
 # Script: el .deb con apt en Debian/Ubuntu; si no, el .tar.gz en ~/.local
 curl -fsSL https://via-p2p.pages.dev/install.sh | sh
 
-# O el .deb directo (Debian/Ubuntu); cambiá 0.15.1 por la última versión
-curl -fsSLO https://github.com/tanoy2k/via-p2p/releases/latest/download/Via-0.15.1-linux-amd64.deb
-sudo apt install ./Via-0.15.1-linux-amd64.deb
+# O el .deb directo (Debian/Ubuntu); cambiá 0.15.2 por la última versión
+curl -fsSLO https://github.com/tanoy2k/via-p2p/releases/latest/download/Via-0.15.2-linux-amd64.deb
+sudo apt install ./Via-0.15.2-linux-amd64.deb
 ```
 
 Vía guarda sus claves en el llavero del sistema (Secret Service, con `secret-tool`). Si no hay un llavero andando, no

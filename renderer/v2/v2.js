@@ -2806,6 +2806,16 @@ const cameraState = {
   mode: 'photo', // 'photo' | 'video'
   quality: (() => { try { const q = localStorage.getItem('via_v2_cam_quality'); return q === '480p' ? '480p' : '720p'; } catch { return '720p'; } })(),
 };
+// Why a call ended, one content-free line each (no names, no SDP): the same reasons Android logs natively
+// (CallLifecycle.END_REASONS, "Call end: <reason> <callId>").
+const CALL_END_REASONS = new Set(['watchdog', 'ice-lost', 'native-ring-timeout', 'remote-hangup', 'remote-cancel', 'remote-reject', 'local-hangup', 'local-decline', 'other']);
+function callEndReason(reason) { return CALL_END_REASONS.has(reason) ? reason : 'other'; }
+function logCallEnd(reason, callId) {
+  const why = callEndReason(reason);
+  const id = String(callId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || '-';
+  try { console.info(`Call end: ${why} ${id}`); } catch {}
+  try { viaDiag?.track?.('call', 'call_end', { code: why }); } catch {}
+}
 const callState = { active: false, minimized: false, callId: '', peerName: '', phase: 'idle', wasConnected: false, unscheduled: false, caller: null, stream: null, screenStream: null, remoteStream: null, pc: null, pendingIce: [], isCaller: false, muted: false, videoOn: false, swapped: false, mirrored: true, facingMode: 'user', seconds: 0, timer: null, ringTimeout: null, connectTimeout: null, reRingInterval: null, incoming: null };
 let pendingSaveContactNick = '';
 
@@ -2950,6 +2960,7 @@ function ensureRtcPeerConnection(callId) {
       callState.lostTimer = setTimeout(() => {
         if (!callState.active || callState.pc !== pc || ['connected', 'completed'].includes(pc.iceConnectionState)) return;
         const id = callState.callId;
+        logCallEnd('ice-lost', id);
         stopCallSession();
         closeDialog('v2-call-dialog');
         if (id) sendCallSignal({ type: 'hangup', callId: id });
@@ -3383,6 +3394,8 @@ function takeAcceptWhenReady(callId) {
 }
 window.__viaAcceptWhenReady = (callId) => {
   const id = String(callId || '');
+  // Answered: Android stops ringing this call and its next ring pulses do not ring again.
+  if (id) { try { window.ViaAndroidApp?.answeringCall?.(id); } catch {} }
   if (callState.incoming && !callState.active && (!id || callState.incoming.callId === id)) { acceptWhenReady = null; callCommand('accept'); return; }
   acceptWhenReady = id ? { callId: id, until: Date.now() + ACCEPT_WHEN_READY_MS } : null;
 };
@@ -3551,10 +3564,18 @@ window.__viaOpenScreen = async (screen, peerId) => {
   }
   renderCurrentTab();
 };
-window.__viaNativeHangup = () => {
+// Android ends a call (CallService, WebAppActivity): callId names the call, reason says why. Only that call ends: another
+// id (a ring, a late message about an older call) is ignored, and so is a message with no id while a call is live,
+// unless it is this person's own hang-up from the notification. A native ring timeout never ends a started call.
+window.__viaNativeHangup = (callId, reason) => {
   if (!callState.active) return;
+  const id = String(callId || '');
+  const why = callEndReason(reason);
+  if (why !== 'local-hangup' && (!id || id !== callState.callId)) return;
+  if (why === 'native-ring-timeout') return;
   const prevPhase = callState.phase;
   const prevId = callState.callId;
+  logCallEnd(why, prevId);
   stopCallSession();
   closeDialog('v2-call-dialog');
   if (prevId) sendCallSignal({ type: prevPhase === 'connected' ? 'hangup' : 'cancel', callId: prevId });
@@ -3626,13 +3647,17 @@ function handleCallSignalMessage(msg) {
     showToast('Llamada perdida');
   } else if ((msg.type === 'hangup' || msg.type === 'cancel') && callState.active && (!msg.callId || !callState.callId || callState.callId === msg.callId)) {
     // 'cancel' too: the other side hangs up before its own screen counted the call as connected.
+    logCallEnd(msg.type === 'hangup' ? 'remote-hangup' : 'remote-cancel', callState.callId);
     stopCallSession();
     closeDialog('v2-call-dialog');
     showToast('El otro equipo finalizó la llamada');
   } else if (msg.type === 'answer' && callState.active && callState.phase !== 'connected') {
     enterConnectedCallState();
     startRtcOffer();
-  } else if (msg.type === 'reject' && callState.active && callState.phase !== 'connected') {
+  } else if (msg.type === 'reject' && callState.active && callState.isCaller && callState.phase !== 'connected' && msg.callId && msg.callId === callState.callId) {
+    // Only the call this device placed, still ringing at the other side. A call answered here ignores a late reject
+    // (another device of this account declined it after this one answered), and so does any other call id.
+    logCallEnd('remote-reject', callState.callId);
     stopCallSession();
     closeDialog('v2-call-dialog');
     showToast('Llamada rechazada por el destinatario');
@@ -4613,6 +4638,7 @@ async function startPeerCall(withVideo = false, isAnswering = false, opts = {}) 
     callState.ringTimeout = setTimeout(() => {
       if (!callState.active || callState.phase === 'connected') return;
       sendCallSignal({ type: 'cancel', callId: callState.callId });
+      logCallEnd('other', callState.callId);
       stopCallSession();
       closeDialog('v2-call-dialog');
       showToast('No contestó');
@@ -6386,7 +6412,7 @@ function relayEnvLine() {
 
 // The app version the settings show. It must equal package.json's version (test/app-version.test.js checks it): the
 // Android and web cores do not report one.
-const VIA_APP_VERSION = '0.15.1';
+const VIA_APP_VERSION = '0.15.2';
 // Shown wherever the screen names the version, until 1.0.0 (the first stable release).
 const VIA_APP_CHANNEL = 'Beta';
 
@@ -15966,6 +15992,8 @@ document.addEventListener('click', ev => {
   if (callCmd) {
     if (callCmd === 'accept-incoming') {
       const inc = callState.incoming ? { ...callState.incoming } : null;
+      // Answered: Android stops ringing this call, cancels its ring timeout and ignores its later ring pulses.
+      if (inc?.callId) { try { window.ViaAndroidApp?.answeringCall?.(inc.callId); } catch {} }
       hideIncomingCallAlert();
       startPeerCall(Boolean(inc?.withVideo), true, { callId: inc?.callId, callerName: inc?.label || inc?.callerName, caller: inc?.caller || null, unscheduled: Boolean(inc?.unscheduled) });
     } else if (callCmd === 'quick-reply-toggle') {
@@ -15991,6 +16019,7 @@ document.addEventListener('click', ev => {
     } else if (callCmd === 'hangup') {
       const prevPhase = callState.phase;
       const prevId = callState.callId;
+      if (callState.active) logCallEnd('local-hangup', prevId);
       stopCallSession();
       closeDialog('v2-call-dialog');
       if (prevId) sendCallSignal({ type: prevPhase === 'connected' ? 'hangup' : 'cancel', callId: prevId });
@@ -18650,6 +18679,7 @@ async function viaCallWatch() {
   if (bytes !== seen.bytes) { seen.bytes = bytes; seen.at = Date.now(); return 'ok'; }
   if (Date.now() - seen.at < 20000 || callState.pc !== pc) return 'waiting';
   const id = callState.callId;
+  logCallEnd('watchdog', id);
   stopCallSession();
   closeDialog('v2-call-dialog');
   if (id) sendCallSignal({ type: 'hangup', callId: id });

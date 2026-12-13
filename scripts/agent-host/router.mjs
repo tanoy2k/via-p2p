@@ -51,7 +51,7 @@ export class Router {
       do {
         this.sweepAgain = false;
         try { await this.sweep(); } catch {}
-      } while (this.sweepAgain && this.anonymous().length > this.maxAnonymous);
+      } while (this.sweepAgain && this.anonymous().length > Math.max(this.maxAnonymous, this.anonFloor));
     })().finally(() => { this.sweeping = null; });
     return this.sweeping;
   }
@@ -247,17 +247,17 @@ export class Router {
   // unknown key that the directory now proves is not the owner's goes, with its conversation and what it wrote into
   // a shared one. With the directory unreachable nobody can be proven a stranger, so the sweep stops there.
   async sweep() {
-    let n = 0;
+    let n = 0, unknown = false;
     const busy = (peer) => peer?.anonymous !== true || !peer.publicKey || this.queues.has(peer.id) || this.forgetting.has(peer.id) || this.core.chat.isOwn?.(peer);
     for (const peer of [...this.core.state.peers]) {
       if (busy(peer)) continue;
       const status = await this.policy.ownerStatus(peer.publicKey);
-      if (status === 'unknown') break;
+      if (status === 'unknown') { unknown = true; break; }
       // Checked again after the lookup: a message of that device may have been queued meanwhile, and the router
       // handles it (and forgets the device after its reply) itself.
       if (status === 'stranger' && this.core.state.peers.includes(peer) && !busy(peer) && this.forget({ peer })) n++;
     }
-    this.anonFloor = this.anonymous().length;
+    this.anonFloor = unknown ? this.anonymous().length : 0;
     return n;
   }
 

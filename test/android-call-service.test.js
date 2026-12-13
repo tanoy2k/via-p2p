@@ -256,8 +256,10 @@ test('a re-ring pulse of the call already ringing never restarts the tone or the
   const src = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/CallService.java'), 'utf8');
   assert.doesNotMatch(src, /activeRingtone\.isPlaying\(\)/, 'isPlaying() reports false while ringing on some phones');
   assert.match(src, /callId\.equals\(activeCallId\) && \(activeRingtone != null \|\| activeVibrator != null\)\) \{\s*return false;/);
-  assert.match(src, /repeat = !callId\.isEmpty\(\) && callId\.equals\(ringingCallId\) && callId\.equals\(activeCallId\)\s*&& mainHandler\.hasCallbacks\(ringTimeout\);/);
-  const pulse = src.indexOf('if (repeat) {'), start = src.indexOf('startNativeRingtone(CallService.this, callId);');
+  assert.match(src, /pulse = CallLifecycle\.ringPulse\(callId, ringingCallId, activeCallId,\s*mainHandler\.hasCallbacks\(ringTimeout\), answeredIdLocked\(\)\);/);
+  const life = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/CallLifecycle.java'), 'utf8');
+  assert.match(life, /if \(!id\.isEmpty\(\) && id\.equals\(s\(ringingCallId\)\) && id\.equals\(s\(activeCallId\)\) && timerArmed\) return RING_REPEAT;/);
+  const pulse = src.indexOf('if (CallLifecycle.RING_REPEAT.equals(pulse)) {'), start = src.indexOf('startNativeRingtone(CallService.this, callId);');
   assert.ok(pulse > 0 && pulse < start, 'a repeat returns before the tone and the notification are started again');
 });
 
@@ -269,7 +271,7 @@ test('the screen ring never re-posts a raw name over the native ring, and an unc
   assert.match(web, /boolean started = CallService\.startNativeRingtone\(WebAppActivity\.this, callId\);\s*if \(started && !CallService\.activityInForeground\)/);
   assert.match(web, /verified \? label : CallLabels\.unverified\(label\)/);
   assert.match(v2, /ringIncoming\?\.\(label, withVideo, resolvedId, Boolean\(own \|\| contact \|\| caller\.verified\)\)/);
-  assert.match(svc, /callId\.equals\(activeCallId\)\s*&& mainHandler\.hasCallbacks\(ringTimeout\)/);
+  assert.match(svc, /CallLifecycle\.ringPulse\(callId, ringingCallId, activeCallId,\s*mainHandler\.hasCallbacks\(ringTimeout\)/);
 });
 
 test('the call notification survives the screen taking over the ring, and comes back if it went missing', async () => {
@@ -286,6 +288,6 @@ test('"Contestar" on the notification answers even when the page was not ready y
   assert.match(web, /\} else if \(c != null && id != null && !id\.isEmpty\(\)\) \{[\s\S]{0,400}pendingAcceptCallId = id;/);
   assert.match(web, /dispatchIncomingToWebView\(c, v, id, auth\);\s*if \(acceptId != null && acceptId\.equals\(id\)\) acceptWhenReady\(id\);/);
   assert.match(web, /if \(webView == null \|\| !pageLoaded\) \{[\s\S]{0,200}if \(pendingAcceptCallId != null && !pendingAcceptCallId\.equals\(callId\)\) return;/, 'a second ring during the load never replaces the answered one');
-  assert.match(web, /act\.pendingIncomingCaller = null;\s*act\.pendingAcceptCallId = null;/, 'a hangup clears the pending answer');
+  assert.match(web, /if \(id\.isEmpty\(\) \|\| id\.equals\(act\.pendingIncomingCallId\)\) act\.pendingIncomingCaller = null;\s*if \(id\.isEmpty\(\) \|\| id\.equals\(act\.pendingAcceptCallId\)\) act\.pendingAcceptCallId = null;/, 'a hangup of that call clears the pending answer');
   assert.match(web, /removeExtra\("action_decline_call"\);\s*pendingAcceptCallId = null;/);
 });
