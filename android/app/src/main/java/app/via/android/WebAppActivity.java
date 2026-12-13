@@ -427,8 +427,9 @@ public class WebAppActivity extends ComponentActivity {
     private boolean pendingIncomingVideo;
     private String pendingIncomingCallId;
     private String pendingIncomingAuth;
-    // "Contestar" tapped before the page was ready (cold start, or the activity still loading): answer once it is.
-    private boolean pendingIncomingAccept;
+    // "Contestar" tapped before the page was ready (cold start, or the activity still loading): the id of that call,
+    // answered once the page is ready. Bound to that call only: another ring meanwhile never takes it.
+    private String pendingAcceptCallId;
     private String pendingDeepLink;
     private String pendingShareJson;
     private String pendingNavScreen;
@@ -544,6 +545,7 @@ public class WebAppActivity extends ComponentActivity {
         if (act != null && act.webView != null) {
             act.runOnUiThread(() -> {
                 act.pendingIncomingCaller = null;
+                act.pendingAcceptCallId = null;
                 if (act.webView != null) {
                     act.webView.evaluateJavascript("window.__viaNativeHangup && window.__viaNativeHangup();", null);
                 }
@@ -1924,12 +1926,12 @@ public class WebAppActivity extends ComponentActivity {
                     boolean v = pendingIncomingVideo;
                     String id = pendingIncomingCallId;
                     String auth = pendingIncomingAuth;
-                    boolean accept = pendingIncomingAccept;
+                    String acceptId = pendingAcceptCallId;
                     pendingIncomingCaller = null;
                     pendingIncomingAuth = null;
-                    pendingIncomingAccept = false;
+                    pendingAcceptCallId = null;
                     dispatchIncomingToWebView(c, v, id, auth);
-                    if (accept) acceptWhenReady(id);
+                    if (acceptId != null && acceptId.equals(id)) acceptWhenReady(id);
                 }
                 if (pendingDeepLink != null) {
                     String dl = pendingDeepLink;
@@ -2223,6 +2225,7 @@ public class WebAppActivity extends ComponentActivity {
         if (intent != null && !ownCall) stripCallExtras(intent);
         if (ownCall && intent.getBooleanExtra("action_decline_call", false)) {
             intent.removeExtra("action_decline_call");
+            pendingAcceptCallId = null;
             CallService.stopNativeRingtone(this);
             if (webView != null) {
                 webView.evaluateJavascript("document.querySelector('[data-v2-call=\"reject-incoming\"]')?.click();", null);
@@ -2239,13 +2242,13 @@ public class WebAppActivity extends ComponentActivity {
             if (c != null && webView != null && pageLoaded) {
                 dispatchIncomingToWebView(c, v, id, auth);
                 acceptWhenReady(id);
-            } else if (c != null) {
-                // The page is still loading: answer once it is ready (onPageFinished).
+            } else if (c != null && id != null && !id.isEmpty()) {
+                // The page is still loading: answer this call once it is ready (onPageFinished).
                 pendingIncomingCaller = c;
                 pendingIncomingVideo = v;
                 pendingIncomingCallId = id;
                 pendingIncomingAuth = auth;
-                pendingIncomingAccept = true;
+                pendingAcceptCallId = id;
             }
             return;
         }
@@ -2421,7 +2424,7 @@ public class WebAppActivity extends ComponentActivity {
             // Opened by the notification's "Contestar" (cold start): the ring stops now, the answer waits for the page.
             if (intent.getBooleanExtra("action_accept_call", false)) {
                 intent.removeExtra("action_accept_call");
-                pendingIncomingAccept = true;
+                if (pendingIncomingCallId != null && !pendingIncomingCallId.isEmpty()) pendingAcceptCallId = pendingIncomingCallId;
                 CallService.stopNativeRingtone(this);
             }
         }
@@ -2493,6 +2496,8 @@ public class WebAppActivity extends ComponentActivity {
     /** auth: the ring's auth as raw JSON text, or ""/null. Passed as a string; v2.js parses and verifies it. */
     private void dispatchIncomingToWebView(String caller, boolean withVideo, String callId, String auth) {
         if (webView == null || !pageLoaded) {
+            // The call the person already answered stays the pending one: another ring never replaces it.
+            if (pendingAcceptCallId != null && !pendingAcceptCallId.equals(callId)) return;
             pendingIncomingCaller = caller;
             pendingIncomingVideo = withVideo;
             pendingIncomingCallId = callId;

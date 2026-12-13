@@ -279,9 +279,13 @@ test('the call notification survives the screen taking over the ring, and comes 
   assert.match(v2, /if \(kind === 'incoming' && window\.ViaAndroidApp\?\.startRingtone\) \{ clearInterval\(ringAudioTimer\); ringAudioTimer = null; \}\s*else stopCallRingtone\(\);/);
 });
 
-test('"Contestar" on the notification answers even when the page was not ready yet (cold start or still loading)', async () => {
+test('"Contestar" on the notification answers even when the page was not ready yet, and only the call it was tapped for', async () => {
   const web = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/WebAppActivity.java'), 'utf8');
-  assert.match(web, /if \(intent\.getBooleanExtra\("action_accept_call", false\)\) \{\s*intent\.removeExtra\("action_accept_call"\);\s*pendingIncomingAccept = true;/);
-  assert.match(web, /\} else if \(c != null\) \{[\s\S]{0,400}pendingIncomingAccept = true;/);
-  assert.match(web, /dispatchIncomingToWebView\(c, v, id, auth\);\s*if \(accept\) acceptWhenReady\(id\);/);
+  assert.doesNotMatch(web, /pendingIncomingAccept/, 'no bare flag that another ring could take');
+  assert.match(web, /intent\.removeExtra\("action_accept_call"\);\s*if \(pendingIncomingCallId != null && !pendingIncomingCallId\.isEmpty\(\)\) pendingAcceptCallId = pendingIncomingCallId;/);
+  assert.match(web, /\} else if \(c != null && id != null && !id\.isEmpty\(\)\) \{[\s\S]{0,400}pendingAcceptCallId = id;/);
+  assert.match(web, /dispatchIncomingToWebView\(c, v, id, auth\);\s*if \(acceptId != null && acceptId\.equals\(id\)\) acceptWhenReady\(id\);/);
+  assert.match(web, /if \(webView == null \|\| !pageLoaded\) \{[\s\S]{0,200}if \(pendingAcceptCallId != null && !pendingAcceptCallId\.equals\(callId\)\) return;/, 'a second ring during the load never replaces the answered one');
+  assert.match(web, /act\.pendingIncomingCaller = null;\s*act\.pendingAcceptCallId = null;/, 'a hangup clears the pending answer');
+  assert.match(web, /removeExtra\("action_decline_call"\);\s*pendingAcceptCallId = null;/);
 });
