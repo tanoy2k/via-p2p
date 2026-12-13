@@ -114,12 +114,13 @@ public class CallService extends Service {
     private long reconnectDelayMs = 1500L;
     private boolean destroyed = false;
 
-    public static synchronized void startNativeRingtone(Context ctx, String callId) {
+    /** Returns false when this call was already ringing (nothing was started again). */
+    public static synchronized boolean startNativeRingtone(Context ctx, String callId) {
         // The same call rings again every ~2.5 s: keep what is already ringing. Never ask Ringtone.isPlaying(): on some
         // phones (Android 16) it reports false while it plays, and restarting each pulse stopped the tone and cancelled
         // the call notification every time, so the phone never rang.
         if (callId != null && !callId.isEmpty() && callId.equals(activeCallId) && (activeRingtone != null || activeVibrator != null)) {
-            return;
+            return false;
         }
         stopNativeRingtone(ctx);
         activeCallId = callId != null ? callId : "";
@@ -162,6 +163,7 @@ public class CallService extends Service {
         } catch (Throwable t) {
             Log.w(TAG, "Vibrator error", t);
         }
+        return true;
     }
 
     public static synchronized void stopNativeRingtone(Context ctx) {
@@ -1013,7 +1015,8 @@ public class CallService extends Service {
                             }
                             boolean repeat;
                             synchronized (CallService.class) {
-                                repeat = !callId.isEmpty() && callId.equals(ringingCallId) && callId.equals(activeCallId);
+                                repeat = !callId.isEmpty() && callId.equals(ringingCallId) && callId.equals(activeCallId)
+                                        && mainHandler.hasCallbacks(ringTimeout);
                             }
                             if (repeat) {
                                 // A re-ring pulse of the call already ringing: the tone, the 50 s timeout and the

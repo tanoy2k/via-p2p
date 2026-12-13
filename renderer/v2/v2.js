@@ -3435,7 +3435,7 @@ async function showIncomingCallAlert(msg = {}) {
   document.getElementById('v2-inc-sub').textContent = withVideo ? 'Videollamada entrante' : 'Llamada de voz entrante';
   // Already answered from Android's notification while it was being verified: answer now, without ringing again.
   if (takeAcceptWhenReady(resolvedId)) { bar.hidden = false; callCommand('accept'); return; }
-  try { window.ViaAndroidApp?.ringIncoming?.(label, withVideo, resolvedId); } catch {}
+  try { window.ViaAndroidApp?.ringIncoming?.(label, withVideo, resolvedId, Boolean(own || contact || caller.verified)); } catch {}
   const qrSheet = document.getElementById('v2-inc-qr-sheet');
   if (qrSheet) qrSheet.hidden = true;
   const unBadge = document.getElementById('v2-inc-unscheduled');

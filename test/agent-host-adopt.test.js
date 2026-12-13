@@ -207,6 +207,31 @@ test('the ring socket takes extra operations a host adds: same network check, er
   assert.equal(await askHost({ sock, request: { op: 'echo.size', network: 'canary' } }), null, 'no host');
 });
 
+test('an operation runs once per connection, and operations never use up the ring budget', async () => {
+  const sock = path.join(first.conf, 'once.sock');
+  let runs = 0, release;
+  const gate = new Promise((r) => { release = r; });
+  const served = await serveRing({ network: 'canary', sock, maxPerMinute: 2, sign: () => ({ s: 1 }), ops: {
+    slow: async () => { runs++; await gate; return {}; },
+    quick: async () => ({}),
+  } });
+  try {
+    const net = await import('node:net');
+    const c = net.connect(sock);
+    c.resume();   // read the answer, so the connection can close
+    await new Promise((r) => c.on('connect', r));
+    c.write(JSON.stringify({ op: 'slow', network: 'canary' }) + '\n');
+    for (let i = 0; i < 4; i++) { await new Promise((r) => setTimeout(r, 10)); c.write('x'); }
+    release();
+    await new Promise((r) => c.on('close', r));
+    assert.equal(runs, 1, 'bytes after the request never run it again');
+    assert.deepEqual(await askHost({ sock, request: { op: 'quick', network: 'canary' } }), { ok: true });
+    assert.deepEqual(await askHost({ sock, request: { op: 'quick', network: 'canary' } }), { ok: false, error: 'rate' });
+    const ring = await askHost({ sock, request: { op: 'call.ring.sign', network: 'canary', callId: 'call_1', calleeNick: 'ana' } });
+    assert.deepEqual(ring, { ok: true, auth: { s: 1 } }, 'rings keep their own budget');
+  } finally { await served.close(); }
+});
+
 test('defaults: ~/.config/via-agents/<name>/ and a per-network profile; config.json is private and checked', () => {
   const h = createAgentHost({ name: 'pip' });
   assert.equal(h.conf, path.join(os.homedir(), '.config', 'via-agents', 'pip'));

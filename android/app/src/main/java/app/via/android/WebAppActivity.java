@@ -974,12 +974,16 @@ public class WebAppActivity extends ComponentActivity {
             }
 
             @JavascriptInterface
-            public void ringIncoming(String bt, String callerName, boolean withVideo, String callId) {
+            // label: what the screen shows; verified: the screen checked who calls (a contact, a signed @nick or this
+            // account). A call the native service is already ringing keeps its own notification (its label and ring
+            // auth); otherwise an unchecked name is shown as "Sin verificar · name", never as the raw text sent.
+            public void ringIncoming(String bt, String label, boolean withVideo, String callId, boolean verified) {
                 if (!bridgeOk(bt, "ringIncoming")) return;
                 runOnUiThread(() -> {
-                    CallService.startNativeRingtone(WebAppActivity.this, callId);
-                    if (!CallService.activityInForeground) {
-                        CallService.showIncomingCallNotificationStatic(WebAppActivity.this, callerName, withVideo, callId);
+                    boolean started = CallService.startNativeRingtone(WebAppActivity.this, callId);
+                    if (started && !CallService.activityInForeground) {
+                        CallService.showIncomingCallNotificationStatic(WebAppActivity.this,
+                                verified ? label : CallLabels.unverified(label), withVideo, callId);
                     }
                 });
             }

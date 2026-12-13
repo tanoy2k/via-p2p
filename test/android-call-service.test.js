@@ -254,8 +254,19 @@ test('an unverified native ring never shows an @-name and says "sin verificar" f
 test('a re-ring pulse of the call already ringing never restarts the tone or the notification (no isPlaying check)', async () => {
   const src = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/CallService.java'), 'utf8');
   assert.doesNotMatch(src, /activeRingtone\.isPlaying\(\)/, 'isPlaying() reports false while ringing on some phones');
-  assert.match(src, /callId\.equals\(activeCallId\) && \(activeRingtone != null \|\| activeVibrator != null\)\) \{\s*return;/);
-  assert.match(src, /repeat = !callId\.isEmpty\(\) && callId\.equals\(ringingCallId\) && callId\.equals\(activeCallId\);/);
+  assert.match(src, /callId\.equals\(activeCallId\) && \(activeRingtone != null \|\| activeVibrator != null\)\) \{\s*return false;/);
+  assert.match(src, /repeat = !callId\.isEmpty\(\) && callId\.equals\(ringingCallId\) && callId\.equals\(activeCallId\)\s*&& mainHandler\.hasCallbacks\(ringTimeout\);/);
   const pulse = src.indexOf('if (repeat) {'), start = src.indexOf('startNativeRingtone(CallService.this, callId);');
   assert.ok(pulse > 0 && pulse < start, 'a repeat returns before the tone and the notification are started again');
+});
+
+test('the screen ring never re-posts a raw name over the native ring, and an unchecked name is marked', async () => {
+  const web = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/WebAppActivity.java'), 'utf8');
+  const v2 = await fs.readFile(path.resolve('renderer/v2/v2.js'), 'utf8');
+  const svc = await fs.readFile(path.resolve('android/app/src/main/java/app/via/android/CallService.java'), 'utf8');
+  assert.match(svc, /public static synchronized boolean startNativeRingtone/);
+  assert.match(web, /boolean started = CallService\.startNativeRingtone\(WebAppActivity\.this, callId\);\s*if \(started && !CallService\.activityInForeground\)/);
+  assert.match(web, /verified \? label : CallLabels\.unverified\(label\)/);
+  assert.match(v2, /ringIncoming\?\.\(label, withVideo, resolvedId, Boolean\(own \|\| contact \|\| caller\.verified\)\)/);
+  assert.match(svc, /callId\.equals\(activeCallId\)\s*&& mainHandler\.hasCallbacks\(ringTimeout\)/);
 });

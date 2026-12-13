@@ -7,7 +7,8 @@
 //   -> { op: 'call.ring.sign', network, callId, calleeNick, withVideo }
 //   <- { ok: true, auth } | { ok: false, error }
 // A host can add its own operations on the same socket (ops: { [op]: async (request) => result }); they get the same
-// network check and rate limit, and answer { ok: true, ...result } or { ok: false, error: <the thrown error's code> }.
+// network check and a rate limit of their own, and answer { ok: true, ...result } or { ok: false, error: <the thrown
+// error's code> }. Each connection runs at most one request.
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -33,27 +34,29 @@ export async function serveRing({ sign, network, sock, maxPerMinute = MAX_RINGS_
     if (await alive(sock)) return null;
     fs.rmSync(sock, { force: true });   // left by a host that died
   }
-  let window = { start: Date.now(), n: 0 };
+  let window = { start: Date.now(), n: 0 }, opWindow = { start: Date.now(), n: 0 };
   const server = net.createServer((c) => {
-    let buf = '', answered = false;
+    let buf = '', answered = false, taken = false;
     c.setEncoding('utf8');
     c.setTimeout(3000, () => c.destroy());
     c.on('error', () => {});
     const reply = (value) => { answered = true; c.end(`${JSON.stringify(value)}\n`); };
     c.on('data', (d) => {
-      if (answered) return;   // one request per connection
+      if (answered || taken) return;   // one request per connection, even while an operation runs
       buf += d;
       if (buf.length > maxRequestBytes) return c.destroy();
       const i = buf.indexOf('\n');
       if (i < 0) return;
+      taken = true;
       let req;
       try { req = JSON.parse(buf.slice(0, i)); } catch { return reply({ ok: false, error: 'bad-request' }); }
       const extra = req?.op !== 'call.ring.sign' && typeof req?.op === 'string' && Object.hasOwn(ops, req.op) ? ops[req.op] : null;
       if (req?.op !== 'call.ring.sign' && !extra) return reply({ ok: false, error: 'unknown-op' });
       if (String(req.network ?? '') !== network) return reply({ ok: false, error: 'other-network' });
       if (extra) {
-        if (Date.now() - window.start > 60_000) window = { start: Date.now(), n: 0 };
-        if (++window.n > maxPerMinute) return reply({ ok: false, error: 'rate' });
+        // Operations have their own budget, so they can never use up the one for rings.
+        if (Date.now() - opWindow.start > 60_000) opWindow = { start: Date.now(), n: 0 };
+        if (++opWindow.n > maxPerMinute) return reply({ ok: false, error: 'rate' });
         c.setTimeout(opTimeoutMs);
         return void Promise.resolve().then(() => extra(req)).then(
           (r) => reply({ ...(r && typeof r === 'object' ? r : {}), ok: true }),
