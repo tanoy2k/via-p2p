@@ -354,6 +354,27 @@ test('hello-only strangers with the directory unreachable are kept (they may be 
   assert.ok(lookups <= 11, `one lookup per sweep, not one per peer in each sweep (${lookups})`);
 });
 
+test('bound() does not run an extra sweep pass when a peer arrives mid-sweep while the directory is unreachable', async () => {
+  const { core, router, policy } = await setup();
+  let lookups = 0;
+  let release;
+  policy.lookup = async () => {
+    lookups++;
+    if (lookups === 1) await new Promise((r) => { release = r; });
+    throw Error('offline');
+  };
+  policy.cache = null;
+  for (let i = 0; i < 20; i++) core.peer(devKey());
+  core.emit('change'); // owner + 20 = 21 > maxAnonymous (20): starts sweep #1
+  await sleep(10);
+  // Another peer arrives while sweep #1 is waiting on the directory: sets sweepAgain = true.
+  core.peer(devKey());
+  core.emit('change');
+  release();
+  await router.idle();
+  assert.equal(lookups, 1, 'anonFloor already covers the new peer, so no second sweep runs');
+});
+
 test('the sweep also drops what a stranger bound to a @nick wrote before the router attached, never the owner\'s', async () => {
   const { core, router, owner } = await setup();
   const s = core.peer(devKey());

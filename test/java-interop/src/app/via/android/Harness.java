@@ -26,6 +26,16 @@ public final class Harness {
       case "verifySig": return AccountCrypto.verifySig(q.getString("key"), q.getString("alg"), q.getString("sig"), q.getString("message"));
       case "spki": return AccountCrypto.spkiOf(AccountCrypto.fromPkcs8(q.getString("privateKey")));
       case "unverifiedLabel": return CallLabels.unverified(q.optString("name", null));
+      case "ringPulse": return CallLifecycle.ringPulse(q.optString("callId"), q.optString("ringingCallId"), q.optString("activeCallId"), q.optBoolean("timerArmed"), q.optString("answeredId"));
+      case "answeredId": return CallLifecycle.answeredId(q.optString("id"), q.optLong("at"), q.optLong("now"));
+      case "signalEffect": {
+        CallLifecycle.Effect e = CallLifecycle.signal(q.optString("type"), q.optString("callId"), q.optString("ringingId"), q.optBoolean("live"), q.optString("liveId"), q.optBoolean("outgoing"), q.optBoolean("connected"), q.optString("answeredId"));
+        return new JSONObject().put("stopsRing", e.stopsRing).put("endsLive", e.endsLive).put("endsRing", e.endsRing).put("clearsAnswered", e.clearsAnswered).put("reason", e.reason);
+      }
+      case "ringTimeout": return new JSONObject()
+          .put("stops", CallLifecycle.ringTimeoutStops(q.optString("callId"), q.optString("activeCallId"), q.optString("answeredId")))
+          .put("tellsScreen", CallLifecycle.ringTimeoutTellsScreen(q.optString("callId"), q.optString("activeCallId"), q.optString("answeredId"), q.optBoolean("live")));
+      case "endLine": return CallLifecycle.endLine(q.optString("reason", null), q.optString("callId", null));
       case "ringMessage": return AccountCrypto.ringMessage(q.getString("callId"), q.getString("calleeNick"), q.getString("callerNick"), q.getLong("ts"), q.getBoolean("withVideo"));
       case "signRing": return AccountCrypto.signRing(AccountCrypto.fromPkcs8(q.getString("privateKey")), q.optString("account"), q.getString("nick"), q.getString("callId"), q.getString("calleeNick"), q.getBoolean("withVideo"), q.getLong("ts"));
       case "verifyRing": return AccountCrypto.verifyRing(q.optJSONObject("auth"), q.getString("callId"), q.getString("calleeNick"), q.getBoolean("withVideo"), q.optJSONObject("entry"), q.getLong("now"));

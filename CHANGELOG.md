@@ -9,6 +9,17 @@ is 0.x, minor versions may break compatibility.
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-13
+
+### Fixed
+- **Hardened call lifecycle across Android and the v2 screen:** answering locally cancels the native ring timeout and marks
+  the call answered on every accept path; native hangups name their call id and reason so another call id or a late
+  reject never ends an active call; rings without a call id never ring natively; and every call end logs one
+  content-free line with sanitized ids and its reason (including local decline). Covered by Java/Node interop tests
+  (`CallLifecycle` and `test/java-interop/call-interop.mjs`).
+- **Agent host:** `Router.sweep()` raises `anonFloor` only when the directory is unreachable, and `Router.bound()`
+  respects it in its loop so mid-sweep bursts are swept cleanly without extra lookup passes while offline.
+
 ## [0.15.1] - 2026-12-13
 
 ### Fixed
