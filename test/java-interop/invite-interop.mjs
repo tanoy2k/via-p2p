@@ -69,4 +69,20 @@ const urls = await J('url', [['production', 'bob'], ['staging', '@Bob'], ['produ
 ok('passport link: production / staging site, empty without nick', JSON.stringify(urls) === JSON.stringify(['https://via-p2p.pages.dev/@bob', 'https://via-p2p-staging.pages.dev/@bob', '', 'https://via-p2p.pages.dev/@ana.it']));
 const round = await J('nick', urls.filter(Boolean));
 ok('every passport link parses back to its nick', JSON.stringify(round) === JSON.stringify(['bob', 'bob', 'ana.it']));
+const netCases = [
+  ['https://via-p2p.pages.dev/@bob', 'production'],
+  ['https://via-p2p-staging.pages.dev/@bob', 'canary'],
+  ['HTTPS://VIA-P2P-STAGING.PAGES.DEV/@Bob?utm=1', 'canary'],
+  ['via://open/@bob?network=canary', 'canary'],
+  ['via://open/@bob?network=staging', 'canary'],
+  ['via://@bob?net=canary#Zm9v', 'canary'],
+  ['via://open/@bob?network=production', 'production'],
+  ['via://@bob?network=prod', 'production'],
+  ['via://open/@bob', ''],
+  ['via://@bob', ''],
+  ['via://open/@bob?network=unknown', ''],
+  ['https://evil.com/@bob', ''],
+];
+const nets = await J('network', netCases.map(([u]) => u));
+ok('networkOf distinguishes production, canary and legacy unspecified links', JSON.stringify(nets) === JSON.stringify(netCases.map(([, e]) => e)));
 console.log(`${pass} passed, ${failN} failed`); java.stdin.end(); process.exit(failN ? 1 : 0);

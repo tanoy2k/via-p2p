@@ -9,6 +9,19 @@ is 0.x, minor versions may break compatibility.
 
 ## [Unreleased]
 
+### Added
+- **Explicit dual-network deployment (`Test` vs `Main`):** `infra/relay/wrangler.jsonc` now defines `env.staging`
+  (`via-relay-staging`, `VIA_ACCOUNT_TTL_DAYS=30`) alongside production `via-relay`, paired with `relay:deploy:staging`,
+  `relay:deploy:prod` and `pages:deploy:staging` scripts. `scripts/build-pages.mjs` supports `VIA_PAGES_ENV=staging`
+  (allowing `via-p2p-staging.pages.dev` in CORS and failing closed without `VIA_PAGES_RELAY_TOKEN`). Documented in
+  [Test network](docs/test-network.md) and [Releasing](docs/maintainers/releasing.md).
+
+### Fixed
+- **Android test-network parity:** `InviteLink.networkOf` checks the network of HTTPS and `via://…?network=` invite
+  links so *Vía* and *Vía Pruebas* reject cross-network invites instead of looking them up on the wrong directory;
+  *Vía Pruebas* now prefixes all remaining notification titles (chat, file, download and update notifications) with
+  `PRUEBAS · `.
+
 ## [0.15.2] - 2026-12-13
 
 ### Fixed
