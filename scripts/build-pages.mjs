@@ -3,10 +3,18 @@ import path from 'node:path';
 
 const rootDir = process.cwd();
 const rendererDir = path.join(rootDir, 'renderer');
-const outDir = path.join(rootDir, process.env.VIA_PAGES_OUT || 'dist-pages');
-// Staging builds point the web app at another relay: VIA_PAGES_RELAY_ENDPOINT / VIA_PAGES_RELAY_TOKEN.
-const relayEndpoint = process.env.VIA_PAGES_RELAY_ENDPOINT || 'https://via-relay.fitaliano.workers.dev';
+const stagingRequested = process.env.VIA_PAGES_ENV === 'staging';
+const outDir = path.join(rootDir, process.env.VIA_PAGES_OUT || (stagingRequested ? 'dist-pages-staging' : 'dist-pages'));
+// Staging builds point the web app at another relay: VIA_PAGES_ENV=staging (or VIA_PAGES_RELAY_ENDPOINT) + VIA_PAGES_RELAY_TOKEN.
+const relayEndpoint = process.env.VIA_PAGES_RELAY_ENDPOINT
+  || (stagingRequested ? 'https://via-relay-staging.fitaliano.workers.dev' : 'https://via-relay.fitaliano.workers.dev');
+const isStagingBuild = stagingRequested || relayEndpoint.includes('via-relay-staging');
+if (isStagingBuild && !process.env.VIA_PAGES_RELAY_TOKEN) {
+  console.error('[build-pages] Falta VIA_PAGES_RELAY_TOKEN para compilar el sitio de staging (nunca se usa el token de producción).');
+  process.exit(1);
+}
 const relayToken = process.env.VIA_PAGES_RELAY_TOKEN || 'tWju0w9azAGBFfhLp6h54D8Tj3efJYuHfInOyth_ECE';
+const siteOrigin = process.env.VIA_PAGES_SITE_ORIGIN || (isStagingBuild ? 'https://via-p2p-staging.pages.dev' : 'https://via-p2p.pages.dev');
 
 console.log('[build-pages] Preparando paquete Cloudflare Pages...');
 
@@ -26,13 +34,14 @@ const workerContent = `import QRCode from 'qrcode';
 
 const RELAY_ENDPOINT = ${JSON.stringify(relayEndpoint)};
 const RELAY_TOKEN = ${JSON.stringify(relayToken)};
+const SITE_ORIGIN = ${JSON.stringify(siteOrigin)};
 
-const ALLOWED_ORIGIN_RE = /^https:\\/\\/(?:(?:[a-z0-9-]+\\.)?via-p2p\\.pages\\.dev|(?:www\\.)?viah\\.app)$|^http:\\/\\/(?:localhost|127\\.0\\.0\\.1)(?::\\d{1,5})?$/i;
+const ALLOWED_ORIGIN_RE = /^https:\\/\\/(?:(?:[a-z0-9-]+\\.)?via-p2p(?:-staging)?\\.pages\\.dev|(?:www\\.)?viah\\.app)$|^http:\\/\\/(?:localhost|127\\.0\\.0\\.1)(?::\\d{1,5})?$/i;
 
 function corsOriginFor(request) {
   const origin = request.headers.get('origin') || '';
-  if (!origin) return 'https://via-p2p.pages.dev';
-  return ALLOWED_ORIGIN_RE.test(origin) ? origin : 'https://via-p2p.pages.dev';
+  if (!origin) return SITE_ORIGIN;
+  return ALLOWED_ORIGIN_RE.test(origin) ? origin : SITE_ORIGIN;
 }
 
 function apiHeaders(request, extra = {}) {

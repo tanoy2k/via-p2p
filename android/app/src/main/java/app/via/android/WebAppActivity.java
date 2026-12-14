@@ -2460,6 +2460,14 @@ public class WebAppActivity extends ComponentActivity {
     private boolean handleInviteLink(String raw) {
         String nick = InviteLink.nickOf(raw);
         if (nick.isEmpty()) return false;
+        String linkNet = InviteLink.networkOf(raw);
+        if (!linkNet.isEmpty() && !linkNet.equals(Network.NAME)) {
+            String msg = "canary".equals(linkNet)
+                    ? "Ese enlace es de la red de pruebas. Abrilo con Vía Pruebas."
+                    : "Ese enlace es de la red real. Abrilo con Vía.";
+            runOnUiThread(() -> android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show());
+            return true;
+        }
         new Thread(() -> {
             ViaService svc = ViaService.instance;
             for (int wait = 0; wait < 50 && (svc == null || svc.identity == null || svc.account == null); wait++) {

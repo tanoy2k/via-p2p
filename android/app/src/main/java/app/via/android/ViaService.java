@@ -251,7 +251,7 @@ public class ViaService extends Service {
               2,
               new Notification.Builder(this, "connection")
                   .setSmallIcon(R.drawable.ic_notification)
-                  .setContentTitle(title)
+                  .setContentTitle(Network.label(title))
                   .setContentText(body)
                   .setVisibility(Notification.VISIBILITY_PRIVATE)
                   .setContentIntent(open)
@@ -285,7 +285,7 @@ public class ViaService extends Service {
                   .setSmallIcon(R.drawable.ic_notification)
                   .setColor(0xFFD5FF5F)
                   .setGroup("via_incoming_group")
-                  .setContentTitle(title)
+                  .setContentTitle(Network.label(title))
                   .setContentText(body)
                   .setStyle(new Notification.BigTextStyle().bigText(body))
                   .setCategory(Notification.CATEGORY_MESSAGE)
@@ -413,11 +413,12 @@ public class ViaService extends Service {
             if (sb.length() > 0) bodyText = sb.toString();
           }
 
+          String notifTitle = Network.label(titleText);
           // Modern compact Material You notification (full-size Vía app icon on left, clean title + subtitle, crisp rounded favicon/thumb on right)
           Notification.Builder nb = new Notification.Builder(this,priorityIncoming()?"incoming-priority":"incoming-quiet")
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xffd5ff5f)
-            .setContentTitle(titleText)
+            .setContentTitle(notifTitle)
             .setContentText(bodyText)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(open)
@@ -432,7 +433,7 @@ public class ViaService extends Service {
             nb.setStyle(new Notification.BigPictureStyle()
               .bigPicture(p.image())
               .bigLargeIcon(p.favicon() != null ? buildNotifBadgeBitmap(p.favicon(), siteTag, false) : null)
-              .setBigContentTitle(titleText)
+              .setBigContentTitle(notifTitle)
               .setSummaryText(bodyText));
           } else {
             android.graphics.Bitmap rightBadge = (rich && p != null && p.favicon() != null)
@@ -440,7 +441,7 @@ public class ViaService extends Service {
                 : buildNotifBadgeBitmap(null, siteTag.isEmpty() ? alias : siteTag, false);
             nb.setLargeIcon(rightBadge);
             nb.setStyle(new Notification.BigTextStyle()
-              .setBigContentTitle(titleText)
+              .setBigContentTitle(notifTitle)
               .bigText(bodyText));
           }
           getSystemService(NotificationManager.class).notify(notificationId, nb.build());
@@ -484,7 +485,7 @@ public class ViaService extends Service {
               notificationId,
               new Notification.Builder(this, "connection")
                   .setSmallIcon(R.drawable.ic_notification)
-                  .setContentTitle("Archivo recibido · Listo para abrir")
+                  .setContentTitle(Network.label("Archivo recibido · Listo para abrir"))
                   .setContentText(name)
                   .setVisibility(Notification.VISIBILITY_PRIVATE)
                   .setContentIntent(open)

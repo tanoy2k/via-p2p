@@ -45,5 +45,39 @@
   ],
   "observability": {
     "enabled": false
+  },
+  // Test network relay (docs/test-network.md): deploy with `npm run relay:deploy:staging`
+  // (`wrangler deploy --env staging`). Uses its own Durable Objects and expires inactive
+  // test accounts after 30 days; never set production or Telegram secrets on this environment.
+  "env": {
+    "staging": {
+      "name": "via-relay-staging",
+      "workers_dev": true,
+      "vars": {
+        "VIA_ACCOUNT_TTL_DAYS": "30"
+      },
+      "triggers": {
+        "crons": ["*/10 * * * *"]
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "MAILBOX",
+            "class_name": "Mailbox"
+          },
+          {
+            "name": "TELEGRAM_VAULT",
+            "class_name": "TelegramVault"
+          },
+          {
+            "name": "SHARE_ROOM",
+            "class_name": "ShareRoom"
+          }
+        ]
+      },
+      "observability": {
+        "enabled": false
+      }
+    }
   }
 }

@@ -52,9 +52,46 @@ its own web site.
 - Test accounts expire: with `VIA_ACCOUNT_TTL_DAYS` (30 on the staging relay, never set in production) a directory
   entry not published again for that long counts as gone and its `@nick` is free (`directoryView` in
   `infra/relay/directory.js`). Devices publish again when they connect, so accounts in use never expire.
-- Invite and share links built by the screen use the site of the profile's network.
+- Invite and share links built by the screen use the site of the profile's network (`via-p2p.pages.dev` in production,
+  `via-p2p-staging.pages.dev` on the test network). On Android, `InviteLink.networkOf` checks both the HTTPS host and an
+  optional `network=` query parameter on `via://` links (`via://open/@nick?network=canary`); opening an invite from the
+  other network shows an error instead of adding the contact. Legacy `via://` links with no `network=` parameter stay
+  readable by whichever app opens them.
+- On Android, *Vía Pruebas* prefixes all notification channels, incoming message/file/update notifications and call
+  titles with `PRUEBAS · ` (`Network.label`), so a test notification never looks like the real account.
 - The staging relay is meant to hold only the `VIA_RELAY_TOKEN` and `VIA_LIMIT_EXEMPT_IPS` secrets, and no production
   or Telegram secrets. Secrets are set at deployment, so this cannot be checked from the repository.
+
+## Deploying Test (`canary`) and Main (`production`)
+
+Both networks run the same code on isolated Cloudflare resources and never share Durable Objects, accounts or secrets:
+
+| Layer | Main (`production`) | Test (`canary`) |
+| --- | --- | --- |
+| **Relay Worker** (`infra/relay/wrangler.jsonc`) | `via-relay` (top-level env, no account TTL) | `via-relay-staging` (`env.staging`, `VIA_ACCOUNT_TTL_DAYS=30`) |
+| **Relay secrets** | `VIA_RELAY_TOKEN` (+ optional Telegram archive secrets) | `VIA_RELAY_TOKEN` and `VIA_LIMIT_EXEMPT_IPS` only |
+| **Web / Pages** (`scripts/build-pages.mjs`) | Project `via-p2p` (`https://via-p2p.pages.dev`) | Project `via-p2p-staging` (`https://via-p2p-staging.pages.dev`) |
+| **Desktop** | Standard profile (`<userData>`) | Same binary with `--canary` (`<userData>/canary`) |
+| **Android** | Flavor `prod` (`app.via`, *Vía*, verified App Links) | Flavor `canary` (`app.via.canary`, *Vía Pruebas*) |
+
+Deploy and verify Test first, then promote to Main:
+
+```bash
+# 1. Test network (canary)
+npm run relay:deploy:staging                            # wrangler deploy --env staging -> via-relay-staging
+VIA_PAGES_RELAY_TOKEN="<staging-token>" npm run pages:deploy:staging
+./android/gradlew -p android assembleCanaryDebug        # optional: side-by-side Vía Pruebas APK
+npm run eval:canary                                     # end-to-end verification against staging
+
+# 2. Main network (production)
+npm run relay:deploy:prod                               # wrangler deploy --env="" -> via-relay
+# Desktop + Android release binaries follow docs/maintainers/releasing.md
+npm run pages:deploy                                    # last, after release binaries are up
+```
+
+`pages:deploy:staging` sets `VIA_PAGES_ENV=staging` so `scripts/build-pages.mjs` targets `dist-pages-staging`, points at
+the staging relay, allows `via-p2p-staging.pages.dev` in CORS and refuses to build if `VIA_PAGES_RELAY_TOKEN` is unset
+(so a staging site never ships with the production relay token).
 
 ## Tests and evals
 
@@ -65,16 +102,15 @@ its own web site.
 - **Evals, never a pull request gate:** `npm run eval:canary` against the real staging relay. Each scenario has a time
   budget and one retry (a pass on the second attempt is reported as flaky); `VIA_EVAL_RUNS=N` repeats the run; each run
   writes a JSON report and one line in `history.jsonl` (commit, relay version, result and time per scenario). They run
-  nightly and on demand in `.github/workflows/eval-canary.yml`. Test accounts and their authenticators live in the
-  GitHub Actions cache (staging only; a workflow change in a pull request could read them, which exposes only test
-  accounts).
+  nightly and on demand in `.github/workflows/eval-canary.yml`. Test accounts and their authenticators are encrypted
+  with the `EVAL_CANARY_STATE_KEY` repository secret (AES-256 via `gpg`) before being saved to the GitHub Actions cache,
+  so fork pull requests cannot read them.
 - **Email codes in evals:** the app generates and checks the code as always; the runner receives the email instead of
   sending it. No fixed code, nothing special on the relay.
 
 ## Not done yet
 
-- The network in `via:` invite links on Android; calls and notifications labelled as test-network on Android.
-- A CI secret to lift the per-day account limit (the Actions cache keeps eval accounts, so it is not needed yet).
+- A CI secret to lift the per-day account limit (the encrypted Actions cache keeps eval accounts, so it is not needed yet).
 - More evals: the web and Electron screens through the Chrome DevTools Protocol, then Android; calls with fake media
   devices; interface evals with a model as judge, as advisory only. Source-grep UX tests will be retired only after
   interface evals have been stable for weeks.

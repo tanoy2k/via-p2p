@@ -344,6 +344,6 @@ final class Updates {
     nm.createNotificationChannel(new NotificationChannel("updates", Network.label("Actualizaciones de Vía"), NotificationManager.IMPORTANCE_LOW));
     PendingIntent open = PendingIntent.getActivity(c, JOB_ID, new Intent(c, MainActivity.class).putExtra("screen", "Actualizaciones"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     String from = "github".equals(m.optString("source")) ? "GitHub directo" : "tu equipo por P2P";
-    nm.notify(JOB_ID, new Notification.Builder(c, "updates").setSmallIcon(R.drawable.ic_notification).setContentTitle("Vía " + m.getString("versionName") + " disponible").setContentText("Descargala desde " + from + " cuando quieras.").setContentIntent(open).setAutoCancel(true).build());
+    nm.notify(JOB_ID, new Notification.Builder(c, "updates").setSmallIcon(R.drawable.ic_notification).setContentTitle(Network.label("Vía " + m.getString("versionName") + " disponible")).setContentText("Descargala desde " + from + " cuando quieras.").setContentIntent(open).setAutoCancel(true).build());
   }
 }

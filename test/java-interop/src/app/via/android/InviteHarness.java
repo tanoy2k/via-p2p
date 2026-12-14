@@ -7,7 +7,12 @@ public final class InviteHarness {
       JSONObject q = new JSONObject(line), r = new JSONObject();
       try {
         JSONArray l = q.getJSONArray("items"), o = new JSONArray();
-        for (int i = 0; i < l.length(); i++) o.put(q.getString("cmd").equals("nick") ? InviteLink.nickOf(l.getString(i)) : q.getString("cmd").equals("web") ? String.valueOf(InviteLink.isWebInvite(l.getString(i))) : InviteLink.url(l.getJSONArray(i).getString(0), l.getJSONArray(i).getString(1)));
+        String cmd = q.getString("cmd");
+        for (int i = 0; i < l.length(); i++) o.put(
+            cmd.equals("nick") ? InviteLink.nickOf(l.getString(i))
+            : cmd.equals("web") ? String.valueOf(InviteLink.isWebInvite(l.getString(i)))
+            : cmd.equals("network") ? InviteLink.networkOf(l.getString(i))
+            : InviteLink.url(l.getJSONArray(i).getString(0), l.getJSONArray(i).getString(1)));
         r.put("v", o);
       } catch (Exception e) { r.put("error", String.valueOf(e)); }
       out.println(r.toString());

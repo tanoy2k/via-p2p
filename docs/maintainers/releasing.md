@@ -243,3 +243,15 @@ debug key) must reinstall once. Cut it in this order.
    `/.well-known/assetlinks.json`, which lets Android open `https://via-p2p.pages.dev/@nick` links in the app.
    Afterwards, check that `curl -fsSL https://via-p2p.pages.dev/install.sh | sh` installs 0.15.0 on a Mac or Linux
    machine.
+
+## 6. Deploying the Test (`canary`) and Main (`production`) networks
+
+Relay workers and Cloudflare Pages sites for both networks are kept strictly separated (see
+[Test network](../test-network.md#deploying-test-canary-and-main-production)):
+
+- **Test network first:** `npm run relay:deploy:staging` (deploys `env.staging` in `infra/relay/wrangler.jsonc` as
+  `via-relay-staging` with `VIA_ACCOUNT_TTL_DAYS=30`), then `VIA_PAGES_RELAY_TOKEN="…" npm run pages:deploy:staging`
+  (deploys `dist-pages-staging` to `via-p2p-staging` and refuses to build without the staging token), followed by
+  `npm run eval:canary`.
+- **Main network:** `npm run relay:deploy:prod` (`wrangler deploy --env=""` -> `via-relay`), publish the release tag
+  and signed Android APK (sections 2 and 4), and run `npm run pages:deploy` last so every download is already live.
