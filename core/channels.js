@@ -1067,7 +1067,10 @@ export class Channels {
     if (req.method === 'POST' && pathname === '/peer/channels/note') {
       const { channel: c } = this.authorize(p.channelId, peer.id, 'canPostMessages');
       const text = clean(p.text, 4000); if (!text) fail('Escribí una nota.');
-      const message = { id: id(), channelId: c.id, text, author: peer.name, authorId: peer.id, ...(cleanRoomId(p.room) ? { room: cleanRoomId(p.room) } : {}), at: Date.now() };
+      // A note from another device of my account is mine (same as writing here): agents on this device (e.g. an
+      // assistant that waits for the owner's /aprobar) see it as the account's own message, not a member's.
+      const own = this.ownDevice(c, peer.id);
+      const message = { id: id(), channelId: c.id, text, ...(own ? { author: this.core.displayName, authorId: this.core.me.id, direction: 'out', viaDevice: peer.id } : { author: peer.name, authorId: peer.id }), ...(cleanRoomId(p.room) ? { room: cleanRoomId(p.room) } : {}), at: Date.now() };
       this.core.state.messages.push(message);
       this.core.audit('Nota del canal recibida', c.name, peer.name);
       return json(res, 200, message);

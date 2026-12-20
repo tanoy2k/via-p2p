@@ -430,7 +430,7 @@
     const nick = prof.nick || 'usuario', person = prof.person || nick;
     const routes = relay?.snapshot?.() || { status: 'connecting', peers: [] };
     return {
-      appVersion: '0.15.2',
+      appVersion: '0.15.3',
       identity: { public: { name: person, id: me?.address || `web-${nick}` } },
       device: { name: `Vía Web (${person})`, platform: 'web', addresses: [], via: { nick } },
       devices: people(),

@@ -311,7 +311,7 @@ export default {
       ];
       const currentMessages = Array.isArray(synced?.messages) ? synced.messages : [];
       return new Response(JSON.stringify({
-        appVersion: '0.15.2',
+        appVersion: '0.15.3',
         identity: {
           public: { name: identity.person, id: 'web-' + identity.handle }
         },

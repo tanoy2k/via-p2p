@@ -113,9 +113,9 @@ Releases are built for Apple Silicon only. Because the app is not signed, open i
 # Install script: .deb through apt on Debian/Ubuntu, otherwise the .tar.gz into ~/.local
 curl -fsSL https://via-p2p.pages.dev/install.sh | sh
 
-# Or the .deb directly (Debian/Ubuntu); replace 0.15.2 with the latest version
-curl -fsSLO https://github.com/tanoy2k/via-p2p/releases/latest/download/Via-0.15.2-linux-amd64.deb
-sudo apt install ./Via-0.15.2-linux-amd64.deb
+# Or the .deb directly (Debian/Ubuntu); replace 0.15.3 with the latest version
+curl -fsSLO https://github.com/tanoy2k/via-p2p/releases/latest/download/Via-0.15.3-linux-amd64.deb
+sudo apt install ./Via-0.15.3-linux-amd64.deb
 ```
 
 Vía stores its keys in the Secret Service keyring (`secret-tool`); without a working keyring it refuses to start

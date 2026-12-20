@@ -764,6 +764,8 @@
           isPublic: c.visibility === 'public',
           publicToken: c.publicToken || '',
           remote: Boolean(c.remote),
+          // Hosted by another device of my account (not someone else's channel): approval cards answer here too.
+          mirror: Boolean(c.remote?.mirror),
           broadcastMode: c.broadcastMode !== false,
           reactions: c.reactions && typeof c.reactions === 'object'
             ? c.reactions
@@ -974,6 +976,7 @@
             text: (mappedLink && (m.text || '').trim() === rawLinkUrl) ? '' : (m.text || ''),
             time: `${hh}:${mm}`,
             author: m.author || '',
+            ...(m.authorId ? { authorId: String(m.authorId).slice(0, 100) } : {}),
             ...(m.agent || m.bot ? { agent: true } : {}),
             ...(m.room ? { room: String(m.room) } : {}),
             ...(m.persona && typeof m.persona === 'object' ? { persona: m.persona } : {}),

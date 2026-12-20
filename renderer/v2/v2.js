@@ -905,6 +905,8 @@ const appState = {
   settingsQuery: '',
   allowAnonymous: true,
   callsFromTrustedOnly: false,
+  // Labs: unfinished features (group hooks), off unless the person turns them on in Ajustes.
+  labs: false,
   invitesTab: 'received',
   contactInvitesIn: [],
   contactInvitesOut: [],
@@ -2273,6 +2275,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Sends a control command (e.g. "/aprobar ABC123") to an assistant channel's main room.
+let approvalInFlight = false;
 function sendCrewCommand(peerId, text, room = '') {
   const peer = appState.peers.find(p => p.id === peerId);
   if (!peer || !window.ViaCoreApi || !appState.coreConnected) { showToast('Vía no está conectada al núcleo local'); return Promise.resolve(); }
@@ -2280,10 +2283,86 @@ function sendCrewCommand(peerId, text, room = '') {
   list.push({ id: `u_${Date.now()}`, dir: 'out', text, time: 'Ahora', ...(room ? { room } : {}), _pending: true, _pendingAt: Date.now(), _at: Date.now() });
   if (peer.isAgent) agentThinkingByPeer.set(peer.id, { since: Date.now(), baselineCount: list.length });
   renderMessages();
+  // -> true once Vía accepted the message (the screen refresh after it does not change that).
   return window.ViaCoreApi.callCoreAction('message.send', { channelId: peer.id, text, ...(room ? { room } : {}) })
-    .then(() => tryLoadLiveState().then(() => renderMessages()))
-    .catch(err => showToast(err?.message || 'No se pudo enviar el comando'));
+    .then(() => true, err => { showToast(err?.message || 'No se pudo enviar el comando'); return false; })
+    .then(ok => (ok ? tryLoadLiveState().then(() => renderMessages()).catch(() => {}).then(() => true) : false));
 }
+
+// Identity check before approving from an approval card: Touch ID on the desktop app, the phone's own lock
+// (fingerprint, face or PIN) on Android, a plain confirmation in a browser (no biometrics there).
+// -> true only when the person confirmed; cancelling or failing is false and nothing is sent.
+const identityWaits = new Map();
+window.__viaIdentityConfirmed = (id, ok) => {
+  const done = identityWaits.get(id);
+  if (!done) return;
+  identityWaits.delete(id);
+  done(ok === true);
+};
+async function confirmOwnerIdentity(reason) {
+  const text = String(reason || '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 160) || 'aprobar una acción';
+  const android = window.ViaAndroidApp;
+  if (android?.confirmIdentity) {
+    let can = false;
+    try { can = Boolean(android.canConfirmIdentity?.()); } catch {}
+    if (can) {
+      return new Promise(resolve => {
+        const id = `id${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+        identityWaits.set(id, resolve);
+        try { android.confirmIdentity(id, text); } catch { identityWaits.delete(id); resolve(false); }
+      });
+    }
+  }
+  if (window.viaDesktop?.systemAuthConfirm) {
+    try {
+      const r = await window.viaDesktop.systemAuthConfirm(text);
+      if (r?.available !== false) return r?.confirmed === true;
+    } catch { return false; }
+  }
+  return window.confirm(`¿Confirmás?\n\n${text}`);
+}
+
+// Approval cards: Aprobar waits until the owner has seen the whole text (the reading box scrolled to its end, or
+// "Ver todo"); a text that fits needs nothing. Codes already read stay read for this session.
+appState.apprRead = new Set();
+const approvalStrongAuth = () => Boolean(window.viaDesktop?.systemAuthConfirm || window.ViaAndroidApp?.confirmIdentity);
+function approvalViewOpts(m) {
+  return { strongAuth: approvalStrongAuth(), read: appState.apprRead.has(m.card?.code), expanded: Boolean(appState.expandedMsgs?.has(m.id)) };
+}
+function markApprovalRead(code) {
+  if (!code) return;
+  appState.apprRead.add(code);
+  document.querySelectorAll('.v2-appr').forEach(card => {
+    if (card.dataset.v2ApprCode !== code) return;
+    card.querySelector('[data-v2-appr-hint]')?.remove();
+    card.querySelector('[data-v2-appr-read]')?.removeAttribute('data-v2-appr-read');
+    const btn = card.querySelector('[data-v2-appr-approve]');
+    if (btn) btn.disabled = false;
+  });
+}
+function syncApprovalReads() {
+  document.querySelectorAll('[data-v2-appr-read]').forEach(box => {
+    // A hidden box (zero height) has not been read: only a visible one that reached its end counts.
+    if (box.clientHeight > 0 && box.scrollHeight - box.clientHeight - box.scrollTop <= 4) markApprovalRead(box.dataset.v2ApprRead);
+  });
+}
+document.addEventListener('scroll', (e) => {
+  if (e.target?.matches?.('[data-v2-appr-read]')) syncApprovalReads();
+}, { capture: true, passive: true });
+
+// Approval cards count down to their expiry; when one runs out the thread is drawn again (the card closes).
+setInterval(() => {
+  const els = document.querySelectorAll('[data-v2-appr-expires]');
+  if (!els.length || !window.ViaRoomsUi?.expiresLabel) return;
+  let ended = false;
+  for (const el of els) {
+    const label = window.ViaRoomsUi.expiresLabel(Number(el.dataset.v2ApprExpires));
+    if (!label) ended = true;
+    else if (el.textContent !== label) el.textContent = label;
+  }
+  if (ended) renderMessages({ preserveScroll: true });
+  syncApprovalReads();
+}, 1000);
 
 function openCrewPanel(peer) {
   const inf = roomsInfoFor(peer);
@@ -2291,7 +2370,8 @@ function openCrewPanel(peer) {
   document.querySelector('#v2-chat-opts-title').textContent = `Equipo · ${peer.name}`;
   const n = inf.roster.filter(p => !p.coordinates).length;
   document.querySelector('#v2-chat-opts-sub').textContent = `${n} ${n === 1 ? 'experto' : 'expertos'}${inf.pending.length ? ` · ${inf.pending.length} por aprobar` : ''} · todo queda en el registro firmado`;
-  document.querySelector('#v2-chat-opts-body').innerHTML = window.ViaRoomsUi.crewPanelHtml(peer, inf, esc);
+  document.querySelector('#v2-chat-opts-body').innerHTML = window.ViaRoomsUi.crewPanelHtml(peer, inf, esc, { approval: { strongAuth: approvalStrongAuth(), read: appState.apprRead } });
+  requestAnimationFrame(syncApprovalReads);
   openDialog('v2-chat-options-dialog');
 }
 
@@ -5236,9 +5316,9 @@ function renderMessages({ preserveScroll = false } = {}) {
               <button type="button" class="v2-btn v2-btn-accent v2-btn-sm" data-v2-action="provision-agent-channel">Activar canal real</button>
             </div>
           ` : ''}
-          ${!inPinnedFeed && activePeer.kind === 'space' && (activePeer.discussionGroupId || (Array.isArray(activePeer.hooks) && activePeer.hooks.some(h => h.enabled))) ? (() => {
+          ${!inPinnedFeed && activePeer.kind === 'space' && (activePeer.discussionGroupId || (appState.labs === true && Array.isArray(activePeer.hooks) && activePeer.hooks.some(h => h.enabled))) ? (() => {
             const discPeer = activePeer.discussionGroupId ? appState.peers.find(p => p.id === activePeer.discussionGroupId) : null;
-            const enabledHooks = (activePeer.hooks || []).filter(h => h.enabled);
+            const enabledHooks = appState.labs === true ? (activePeer.hooks || []).filter(h => h.enabled) : [];
             return `
               <div class="v2-ch-action-bar">
                 <span class="v2-ch-mode-pill">${activePeer.broadcastMode !== false ? 'Difusión · Viewers' : 'Conversación'}</span>
@@ -5362,14 +5442,14 @@ function renderMessages({ preserveScroll = false } = {}) {
               if (m.card?.type === 'notice' && window.ViaRoomsUi) return dateSepHtml + window.ViaRoomsUi.noticeLineHtml(m, esc);
               return `
               ${dateSepHtml}
-              <div class="v2-msg-row ${m.dir === 'out' ? 'is-out' : 'is-in'} ${m.card && !m.text && m.card.type !== 'notice' ? 'is-card-only' : ''} ${m.persona && !m.card && String(m.text || '').length > 280 ? 'is-agent-doc' : ''} ${m.persona && String(m.text || '').length > 1600 && !appState.expandedMsgs?.has(m.id) ? 'is-collapsed' : ''} ${m.link ? 'has-link' : ''} ${msgHasMedia ? 'is-media' : ''} ${msgYtId ? 'is-yt' : ''} ${isLinkOnly ? 'is-single-canvas' : ''} ${isFrameless ? 'is-frameless' : ''} ${rxEntries.length ? 'has-rx' : ''} ${inPinnedFeed ? 'is-pinned-feed-item' : ''}" data-v2-msg-id="${esc(m.id)}" ${inPinnedFeed ? `data-v2-pin-item="${esc(m.id)}"` : ''}>
+              <div class="v2-msg-row ${m.dir === 'out' ? 'is-out' : 'is-in'} ${m.card && (!m.text || m.card.type === 'approval') && m.card.type !== 'notice' ? 'is-card-only' : ''} ${m.persona && !m.card && String(m.text || '').length > 280 ? 'is-agent-doc' : ''} ${m.persona && String(m.text || '').length > 1600 && !appState.expandedMsgs?.has(m.id) ? 'is-collapsed' : ''} ${m.link ? 'has-link' : ''} ${msgHasMedia ? 'is-media' : ''} ${msgYtId ? 'is-yt' : ''} ${isLinkOnly ? 'is-single-canvas' : ''} ${isFrameless ? 'is-frameless' : ''} ${rxEntries.length ? 'has-rx' : ''} ${inPinnedFeed ? 'is-pinned-feed-item' : ''}" data-v2-msg-id="${esc(m.id)}" ${inPinnedFeed ? `data-v2-pin-item="${esc(m.id)}"` : ''}>
                 ${inPinnedFeed ? '<div class="v2-pin-item-body"><div class="v2-pin-item-wrap">' : '<div class="v2-msg-box">'}
                 <div class="v2-bubble" data-v2-dblreact="${esc(m.id)}" data-v2-ctx-msg="${esc(m.id)}">
                   <button type="button" class="v2-msg-more-btn" data-v2-open-ctx="${esc(m.id)}" aria-label="Opciones del mensaje" title="Opciones y reacciones">${ICONS.more}</button>
                   ${m.persona && window.ViaRoomsUi ? window.ViaRoomsUi.authorHtml(m, esc) : (channelAuthor ? `<div class="v2-msg-author">${esc(channelAuthor)}</div>` : '')}
-                  ${m.card && window.ViaRoomsUi ? window.ViaRoomsUi.cardHtml(m, esc, activePeer.id, appState.crewDone, m.card.type === 'question' ? (rawEntries.slice(rawEntries.indexOf(m) + 1).find(x => x.dir === 'out' && (x.room || '') === (m.card.room || ''))?.text || '') : '') : ''}
+                  ${m.card && window.ViaRoomsUi ? window.ViaRoomsUi.cardHtml(m, esc, activePeer.id, appState.crewDone, m.card.type === 'question' ? (rawEntries.slice(rawEntries.indexOf(m) + 1).find(x => x.dir === 'out' && (x.room || '') === (m.card.room || ''))?.text || '') : '', m.card.type === 'approval' ? { ...approvalViewOpts(m), canAnswer: window.ViaRoomsUi.canAnswerApproval(activePeer, m), answered: window.ViaRoomsUi.approvalAnswer(rawEntries, m) } : undefined) : ''}
                   ${m.replyTo ? `<div class="v2-quoted-reply"><strong>${esc(m.replyTo.author || 'Mensaje')}</strong><span>${esc(m.replyTo.text)}</span></div>` : ''}
-                  ${m.text ? `<div class="v2-msg-text" ${m.link && msgHasMedia ? `data-v2-read-link="${esc(m.id)}" data-v2-read-url="${esc(m.link.url || '')}" style="cursor:pointer;"` : ''}>${formatMessageMarkdown(m.text)}</div>` : ''}
+                  ${m.text && m.card?.type !== 'approval' ? `<div class="v2-msg-text" ${m.link && msgHasMedia ? `data-v2-read-link="${esc(m.id)}" data-v2-read-url="${esc(m.link.url || '')}" style="cursor:pointer;"` : ''}>${formatMessageMarkdown(m.text)}</div>` : ''}
                   ${m.persona && String(m.text || '').length > 1600 ? `<button type="button" class="v2-msg-expand" data-v2-expand-msg="${esc(m.id)}">${appState.expandedMsgs?.has(m.id) ? 'Ver menos' : 'Ver todo'}</button>` : ''}
                   ${Array.isArray(m.actions) && m.actions.length ? `
                     <div class="v2-msg-actions">
@@ -5719,6 +5799,7 @@ function renderMessages({ preserveScroll = false } = {}) {
     if (typeof window.bindCarouselWheelHandlers === 'function') window.bindCarouselWheelHandlers(stream);
   }
   hydrateMissingMessagePreviews(entries);
+  requestAnimationFrame(syncApprovalReads);
   if (callState.active) syncCallBarUi();
   warmVisibleFeedVideos();
   if (typeof feedVideoPlayer !== 'undefined') feedVideoPlayer?.scheduleFocusCheck?.(80);
@@ -6412,7 +6493,7 @@ function relayEnvLine() {
 
 // The app version the settings show. It must equal package.json's version (test/app-version.test.js checks it): the
 // Android and web cores do not report one.
-const VIA_APP_VERSION = '0.15.2';
+const VIA_APP_VERSION = '0.15.3';
 // Shown wherever the screen names the version, until 1.0.0 (the first stable release).
 const VIA_APP_CHANNEL = 'Beta';
 
@@ -6468,6 +6549,7 @@ function renderSettings() {
           </div>
           ${appState.coreConnected && !window.viaBrowserCore?.active ? `<div class="v2-setting-line"><div><strong>Mensajes de personas nuevas</strong><small>${appState.allowAnonymous !== false ? 'Activado · Quien tenga tu @nick puede escribirte por primera vez a través del relay de Vía; el contenido va cifrado de extremo a extremo.' : 'Desactivado · El relay solo te entrega mensajes de tus contactos y tus equipos vinculados.'}</small></div>${tog(appState.allowAnonymous !== false, 'toggle-anonymous')}</div>` : ''}
           <div class="v2-setting-line"><div><strong>Llamadas de voz y video solo de contactos</strong><small>${appState.callsFromTrustedOnly === true ? 'Activado · Sólo te suenan las llamadas de tus contactos; las demás llegan como solicitud, sin sonar.' : 'Desactivado · Cualquier persona que sepa tu @apodo puede llamarte.'}</small></div>${tog(appState.callsFromTrustedOnly === true, 'toggle-calls-trusted-only')}</div>
+          <div class="v2-setting-line"><div><strong>Labs (beta)</strong><small>${appState.labs === true ? 'Activado · Muestra funciones sin terminar, como los hooks y reacciones programables de los grupos.' : 'Desactivado · Las funciones sin terminar quedan ocultas.'}</small></div>${tog(appState.labs === true, 'toggle-labs')}</div>
           ${batteryLine()}
           <div class="v2-setting-line"><div><strong>Pasaporte QR</strong><small>Mostrá tu código para vincular dispositivos.</small></div><button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-action="open-invite">Ver QR</button></div>
           <div class="v2-setting-line"><div><strong>Sesión y cuenta</strong><small>Cambiá de @nick o cerrá sesión en este equipo.</small></div><button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-action="switch-account">Cambiar</button></div>
@@ -7465,7 +7547,7 @@ function openChatOptionsModal() {
           row(ICONS.sliders, 'Editar canal', 'Cambiar nombre, descripción, tipo, modo difusión y bienvenida', 'group-manage'),
           ...(isOwner && !roomsInfoFor(peer)?.roster?.length ? [row(ICONS.chat || ICONS.copy, 'Salas', peer.rooms?.length ? `${peer.rooms.length} sala${peer.rooms.length === 1 ? '' : 's'} · Nueva sala` : 'Dividí el canal en sub-conversaciones por tema', 'group-rooms')] : []),
           row(ICONS.chat || ICONS.copy, 'Conversación (comentarios)', linkedDisc ? `Vinculado a «${linkedDisc.name}»` : 'Añadir un grupo de chat para comentarios de viewers', 'group-discussion'),
-          row(ICONS.bolt || ICONS.shield, 'Reacciones y hooks programables', hooksCount ? `${hooksCount} hook${hooksCount === 1 ? '' : 's'} activo${hooksCount === 1 ? '' : 's'} (donaciones, stream, VIP)` : 'Donaciones, alertas en stream de video, suscripciones y reacciones', 'group-hooks'),
+          ...(appState.labs === true ? [row(ICONS.bolt || ICONS.shield, 'Reacciones y hooks programables', hooksCount ? `${hooksCount} hook${hooksCount === 1 ? '' : 's'} activo${hooksCount === 1 ? '' : 's'} (donaciones, stream, VIP)` : 'Donaciones, alertas en stream de video, suscripciones y reacciones', 'group-hooks')] : []),
           row(ICONS.qr, 'Enlaces de invitación (QR)', 'Agregar por @usuario, URL Vía o crear link/QR temporal', 'group-invites'),
           row(ICONS.shield, 'Administradores y suscriptores', `${(peer.members?.length || 1)} integrante${(peer.members?.length || 1) === 1 ? '' : 's'} · Roles y permisos E2EE`, 'group-members'),
           row(ICONS.activity || ICONS.upload, 'Acciones recientes', actionsCount ? `${actionsCount} evento${actionsCount === 1 ? '' : 's'} registrados en este canal` : 'Historial de cambios, permisos y eventos de hooks', 'group-recent'),
@@ -14738,7 +14820,7 @@ document.addEventListener('click', ev => {
       openChannelDiscussionView(peer);
       return;
     }
-    if (kind === 'group-hooks' && peer) {
+    if (kind === 'group-hooks' && peer && appState.labs === true) {
       openChannelHooksView(peer);
       return;
     }
@@ -15412,6 +15494,47 @@ document.addEventListener('click', ev => {
     // Commands always go to the assistant's main room, where the coordinator listens.
     appState.roomByPeer[crewCmd.dataset.v2CrewPeer] = '';
     void sendCrewCommand(crewCmd.dataset.v2CrewPeer, crewCmd.dataset.v2CrewCmd);
+    return;
+  }
+
+  // Approval card: Aprobar asks who is there first (confirmOwnerIdentity), then sends "/aprobar CODE" from the
+  // account into the channel; cancelling sends nothing. Rechazar sends "/rechazar CODE".
+  const apprMore = t.closest('[data-v2-appr-more]');
+  if (apprMore) {
+    // "Ver todo": the whole text opens in place (in the thread or the team panel) and counts as read.
+    (appState.expandedMsgs || (appState.expandedMsgs = new Set())).add(apprMore.dataset.v2ApprMore);
+    apprMore.closest('.v2-appr')?.querySelector('.v2-appr-read')?.classList.remove('is-scroll');
+    markApprovalRead(apprMore.dataset.v2ApprCode);
+    apprMore.remove();
+    return;
+  }
+  const apprBtn = t.closest('[data-v2-appr-approve], [data-v2-appr-reject]');
+  if (apprBtn) {
+    const approve = apprBtn.hasAttribute('data-v2-appr-approve');
+    const code = approve ? apprBtn.dataset.v2ApprApprove : apprBtn.dataset.v2ApprReject;
+    const peerId = apprBtn.dataset.v2CrewPeer;
+    if (!/^(?:[0-9A-F]{6}|[A-Z2-7]{10})$/.test(code || '') || approvalInFlight || apprBtn.disabled) return;
+    const card = (appState.messages[peerId] || []).find(x => x.id === apprBtn.dataset.v2ApprMsg && x.card?.code === code)?.card;
+    if (!card) return;
+    approvalInFlight = true;
+    const buttons = [...(apprBtn.closest('.v2-appr-actions')?.querySelectorAll('button') || [])];
+    buttons.forEach(b => { b.disabled = true; });
+    void (async () => {
+      try {
+        if (approve && !(await confirmOwnerIdentity(`aprobar: ${apprBtn.dataset.v2ApprTitle || code}`))) {
+          buttons.forEach(b => { b.disabled = false; });
+          return;
+        }
+        // Commands always go to the assistant's main room, where the coordinator listens.
+        appState.roomByPeer[peerId] = '';
+        const hash = await window.ViaRoomsUi.approvalHash(card);
+        if (await sendCrewCommand(peerId, `/${approve ? 'aprobar' : 'rechazar'} ${code} #${hash}`)) {
+          appState.crewDone.set(code, approve ? '✅ Aprobaste' : '❌ Rechazaste');
+          closeDialog('v2-chat-options-dialog');
+        }
+        renderMessages({ preserveScroll: true });
+      } finally { approvalInFlight = false; }
+    })();
     return;
   }
 
@@ -17201,6 +17324,11 @@ document.addEventListener('click', ev => {
           : (appState.notifPreview !== false ? 'Las notificaciones muestran el mensaje' : 'Las notificaciones ocultan el mensaje'));
       })
       .catch(err => { appState[key] = !next; if (appState.tab === 'settings') renderSettings(); showToast(err?.message || 'No se pudo guardar la preferencia'); });
+  } else if (act === 'toggle-labs') {
+    appState.labs = appState.labs !== true;
+    try { localStorage.setItem('via_v2_labs', appState.labs ? '1' : '0'); } catch {}
+    renderSettings();
+    showToast(appState.labs ? 'Labs activado: verás funciones sin terminar' : 'Labs desactivado');
   } else if (act === 'toggle-calls-trusted-only') {
     appState.callsFromTrustedOnly = appState.callsFromTrustedOnly !== true;
     try { localStorage.setItem('via_v2_calls_trusted_only', appState.callsFromTrustedOnly ? '1' : '0'); } catch {}
@@ -18489,6 +18617,7 @@ document.addEventListener('keydown', ev => {
       if (k.startsWith('via_v2_linked_phone_') || k === 'via_v2_discovery_mode') localStorage.removeItem(k);
     }
     localStorage.removeItem('via_v2_call_allow');
+    appState.labs = localStorage.getItem('via_v2_labs') === '1';
     const savedTrustedCalls = localStorage.getItem('via_v2_calls_trusted_only');
     // Off unless the person turned it on: anyone who knows your @nick can call.
     appState.callsFromTrustedOnly = savedTrustedCalls === '1';

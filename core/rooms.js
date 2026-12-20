@@ -4,7 +4,15 @@
 // (e.g. a team of AI agents) post messages with a `persona` (which expert spoke) and optional `card`
 // (structured UI: approvals, roster). Everything here is sanitised: it comes from agents.
 
-const str = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
+// Bidi overrides/isolates and zero-width marks can make agent text read differently than it is: always stripped.
+const BIDI = /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+const str = (v, max) => String(v ?? '').replace(BIDI, '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, max);
+// Multi-line text (an approval's task): keeps line breaks and tabs, drops every other control character.
+const block = (v, max) => String(v ?? '').replace(BIDI, '').replace(/\r\n?/g, '\n')
+  .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, ' ').replace(/\n{4,}/g, '\n\n\n').trim().slice(0, max);
+const strList = (v, n, max) => (Array.isArray(v) ? v : []).slice(0, n).map((x) => str(x, max)).filter(Boolean);
+// Approval codes: the old 6-hex ones or a host's 10-character base32 (A–Z, 2–7).
+const APPROVAL_CODE = /^(?:[0-9A-F]{6}|[A-Z2-7]{10})$/;
 
 export const MAX_ROOMS = 30;
 
@@ -52,12 +60,32 @@ export function cleanCard(c) {
   if (!c || typeof c !== 'object' || !CARD_TYPES.has(c.type)) return null;
   if (c.type === 'approval') {
     const code = String(c.code || '').toUpperCase();
-    if (!/^[0-9A-F]{6}$/.test(code)) return null;
+    if (!APPROVAL_CODE.test(code)) return null;
+    // A task or context longer than the card holds is cut and flagged: the card then offers no one-tap Aprobar.
+    const fullTask = block(c.task, 4001);
+    const fullContext = block(c.context, 2001);
+    const task = fullTask.slice(0, 4000);
+    const context = fullContext.slice(0, 2000);
+    const truncated = c.truncated === true || fullTask.length > 4000 || fullContext.length > 2000;
+    const requester = str(c.requester, 160);
+    const folders = strList(c.folders, 12, 160);
+    const tools = strList(c.tools, 16, 80);
+    const budget = str(c.budget, 60);
+    const model = str(c.model, 40);
     return {
       type: 'approval',
       code,
       title: str(c.title, 160),
-      risks: (Array.isArray(c.risks) ? c.risks : []).slice(0, 6).map((r) => str(r, 100)).filter(Boolean),
+      risks: strList(c.risks, 6, 100),
+      ...(requester ? { requester } : {}),
+      ...(tools.length ? { tools } : {}),
+      ...(folders.length ? { folders } : {}),
+      ...(budget ? { budget } : {}),
+      ...(model ? { model } : {}),
+      ...(task ? { task } : {}),
+      ...(context ? { context } : {}),
+      ...(truncated ? { truncated: true } : {}),
+      ...(/^T[0-3]$/.test(c.tier) ? { tier: c.tier } : {}),
       ...(Number.isFinite(c.expiresAt) ? { expiresAt: Number(c.expiresAt) } : {}),
     };
   }

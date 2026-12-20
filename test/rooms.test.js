@@ -112,3 +112,130 @@ test('question card (agent asks the user) keeps question, options and target roo
   assert.equal(c.extra, undefined);
   assert.equal(cleanCard({ type: 'question', question: '' }), null);
 });
+
+test('approval card: base32 codes and the plain-Spanish fields, sanitised and capped', async () => {
+  const { cleanCard } = await import('../core/rooms.js');
+  const c = cleanCard({
+    type: 'approval', code: 'upiimzukvi', title: 'Ejecutar @dev\u202e · nivel T2', requester: 'el dueño\u0007',
+    tools: ['leer archivos', 'editar archivos\u200f', '', 'x'.repeat(200)], folders: ['~/proyectos/app', 7],
+    budget: 'USD 2/día', model: 'sonnet', risks: ['escribe en disco'],
+    task: 'Arreglá el test.\r\nDespués abrí el PR.\u0000\u2066oculto\u2069\n\n\n\n\n\nfin' + 'y'.repeat(5000),
+    context: 'Plan: 1) tests', expiresAt: 123, agent: 'dev', taskHash: 'abc', extra: '<script>',
+  });
+  assert.equal(c.code, 'UPIIMZUKVI');
+  assert.equal(c.title, 'Ejecutar @dev · nivel T2');
+  assert.equal(c.requester, 'el dueño');
+  assert.deepEqual([...c.tools], ['leer archivos', 'editar archivos', 'x'.repeat(80)]);
+  assert.deepEqual([...c.folders], ['~/proyectos/app', '7']);
+  assert.equal(c.budget, 'USD 2/día');
+  assert.equal(c.model, 'sonnet');
+  assert.equal(c.context, 'Plan: 1) tests');
+  assert.ok(c.task.startsWith('Arreglá el test.\nDespués abrí el PR. oculto\n\n\nfin'), 'keeps line breaks, drops CR, control and bidi characters');
+  assert.equal(c.task.length, 4000);
+  assert.equal(c.expiresAt, 123);
+  for (const k of ['agent', 'taskHash', 'extra']) assert.equal(c[k], undefined);
+  // Codes: 6-hex or 10 base32 (A–Z, 2–7) only.
+  for (const bad of ['UPIIMZUKV1', 'UPIIMZUKV', 'AB12C', '/aprobar X', 'UPIIMZUKVI ok']) assert.equal(cleanCard({ type: 'approval', code: bad }), null, bad);
+  const bare = cleanCard({ type: 'approval', code: 'ABCDEFGH23', title: 't', tier: 'T9' });
+  for (const k of ['task', 'tools', 'folders', 'requester', 'budget', 'model', 'context', 'truncated', 'tier']) assert.equal(bare[k], undefined, k);
+  assert.equal(c.truncated, true, 'a task cut to fit is flagged');
+  assert.equal(cleanCard({ type: 'approval', code: 'ABCDEFGH23', task: 'x'.repeat(4000), tier: 'T3' }).truncated, undefined, 'exactly 4000 fits');
+  assert.equal(cleanCard({ type: 'approval', code: 'ABCDEFGH23', task: 'x', context: 'y'.repeat(2001) }).truncated, true);
+  assert.equal(cleanCard({ type: 'approval', code: 'ABCDEFGH23', task: 'x', truncated: true }).truncated, true, 'the sender may flag it too');
+  assert.equal(cleanCard({ type: 'approval', code: 'ABCDEFGH23', tier: 'T3' }).tier, 'T3');
+});
+
+test('approval card UI: Aprobar/Rechazar only on the account\'s own devices; elsewhere read-only', async () => {
+  const src = await fs.readFile(new URL('../renderer/v2/modules/rooms-ui.js', import.meta.url), 'utf8');
+  const window = {};
+  vm.runInNewContext(src, { window, Date });
+  const ui = window.ViaRoomsUi;
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const card = { type: 'approval', code: 'UPIIMZUKVI', title: 'Crear @infra', requester: 'el dueño', tools: ['leer archivos', 'usar la terminal'], folders: ['~/app'], risks: ['shell libre'], task: 'Hacé <b>esto</b>', expiresAt: Date.now() + 9 * 60000 };
+  const msg = { id: 'm1', authorId: 'agent-1', card, text: 'Pendiente de tu aprobación: Crear @infra' };
+  const mine = { id: 'c1', kind: 'space', members: [] };
+  const mirror = { id: 'c2', kind: 'space', remote: true, mirror: true, members: [{ id: 'bob', name: 'Bob' }] };
+  const joined = { id: 'c3', kind: 'space', remote: true, members: [] };
+  assert.equal(ui.canAnswerApproval(mine, msg), true, 'a channel this device hosts');
+  assert.equal(ui.canAnswerApproval(mirror, msg), true, 'a channel another device of my account hosts');
+  assert.equal(ui.canAnswerApproval(joined, msg), false, 'someone else\'s channel');
+  assert.equal(ui.canAnswerApproval(mirror, { ...msg, authorId: 'bob' }), false, 'a card a member wrote');
+  assert.equal(ui.canAnswerApproval({ id: 'd', kind: 'chat' }, msg), false, 'not in direct chats');
+
+  const html = ui.cardHtml(msg, esc, 'c1', new Map(), '', { canAnswer: true, strongAuth: true });
+  assert.match(html, /data-v2-appr-approve="UPIIMZUKVI"/);
+  assert.match(html, /data-v2-appr-reject="UPIIMZUKVI"/);
+  assert.match(html, />Aprobar</);
+  assert.match(html, />Rechazar</);
+  for (const t of ['Lo pidió', 'Puede', 'Carpetas', 'Riesgos', 'shell libre', 'usar la terminal', '~/app', 'vence en 9 min']) assert.ok(html.includes(t), t);
+  assert.match(html, /Hacé &#60;b&#62;esto&#60;\/b&#62;/, 'the task text is escaped');
+  const ro = ui.cardHtml(msg, esc, 'c3', new Map(), '', { canAnswer: false });
+  assert.doesNotMatch(ro, /data-v2-appr-approve|data-v2-appr-reject/);
+  assert.match(ro, /Solo el dueño/);
+  assert.doesNotMatch(ui.cardHtml({ ...msg, card: { ...card, code: 'X Y' } }, esc, 'c1', new Map(), '', { canAnswer: true }), /data-v2-appr-approve/, 'a malformed code never gets buttons');
+  assert.doesNotMatch(ui.cardHtml({ ...msg, card: { ...card, expiresAt: Date.now() - 1 } }, esc, 'c1', new Map(), '', { canAnswer: true }), /data-v2-appr-approve/);
+  assert.match(ui.cardHtml(msg, esc, 'c1', new Map([['UPIIMZUKVI', '✅ Aprobaste']]), '', { canAnswer: true }), /✅ Aprobaste/);
+
+  // Answered cards close (from this or another of my devices) and leave the pending list.
+  const list = [msg, { id: 'm2', dir: 'out', text: '/rechazar upiimzukvi' }];
+  assert.equal(ui.approvalAnswer(list, msg), '❌ Rechazaste');
+  assert.equal(ui.approvalAnswer([msg, { id: 'm3', dir: 'in', text: '/aprobar UPIIMZUKVI' }], msg), '', 'only my own messages count');
+  assert.equal(ui.info(mine, [{ id: 'r', card: { type: 'roster', crew: [] } }, ...list]).pending.length, 0);
+  assert.equal(ui.expiresLabel(Date.now() + 42500), 'vence en 0:42');
+  assert.equal(ui.expiresLabel(Date.now() - 1), '');
+});
+
+test('approval card: nothing approvable stays hidden (context open, long text read to the end, too long = no one-tap)', async () => {
+  const src = await fs.readFile(new URL('../renderer/v2/modules/rooms-ui.js', import.meta.url), 'utf8');
+  const window = {};
+  vm.runInNewContext(src, { window, Date, globalThis, TextEncoder, Uint8Array });
+  const ui = window.ViaRoomsUi;
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const base = { type: 'approval', code: 'UPIIMZUKVI', title: 'Ejecutar @dev', expiresAt: Date.now() + 60000 };
+  const view = (card, opts = {}) => ui.cardHtml({ id: 'm1', card: { ...base, ...card } }, esc, 'c1', new Map(), '', { canAnswer: true, strongAuth: true, ...opts });
+  const approveBtn = (html) => html.match(/<button[^>]*data-v2-appr-approve[^>]*>/)?.[0] || '';
+
+  // The context (for "Ejecutar plan", the plan itself) is shown, never behind a closed <details>.
+  const plan = view({ task: 'Ejecutar plan', context: 'PLAN: borrar build/' });
+  assert.doesNotMatch(plan, /<details/);
+  assert.match(plan, /Sigue de su última respuesta<\/span><blockquote class="v2-appr-quote">PLAN: borrar build\//);
+  assert.doesNotMatch(approveBtn(plan), /disabled/, 'a short text needs no extra step');
+  assert.doesNotMatch(plan, /Leé hasta el final/);
+
+  // A long text: all of it in a scroll box; Aprobar disabled until read to the end or "Ver todo".
+  const longTask = Array.from({ length: 30 }, (_, i) => `paso ${i}`).join('\n') + '\nÚLTIMA LÍNEA';
+  const long = view({ task: longTask });
+  assert.ok(long.includes('ÚLTIMA LÍNEA'), 'the whole text is in the card');
+  assert.match(long, /class="v2-appr-read is-scroll" data-v2-appr-read="UPIIMZUKVI"/);
+  assert.match(approveBtn(long), /disabled/);
+  assert.match(long, /Leé hasta el final para aprobar/);
+  assert.match(long, /data-v2-appr-more="m1" data-v2-appr-code="UPIIMZUKVI">Ver todo/);
+  for (const opts of [{ read: true }, { expanded: true }]) {
+    const ok = view({ task: longTask }, opts);
+    assert.doesNotMatch(approveBtn(ok), /disabled/, JSON.stringify(opts));
+    assert.doesNotMatch(ok, /Leé hasta el final|data-v2-appr-read=/);
+  }
+  assert.doesNotMatch(view({ task: longTask }, { expanded: true }), /is-scroll|Ver todo/);
+
+  // Cut to fit (the assistant's overflow): no one-tap Aprobar; Rechazar stays.
+  for (const card of [{ task: 'x', truncated: true }, { task: 'x'.repeat(4001) }]) {
+    const cut = view(card, { read: true });
+    assert.equal(approveBtn(cut), '');
+    assert.match(cut, /Muy largo para aprobar con un toque: revisalo en la terminal/);
+    assert.match(cut, /data-v2-appr-reject="UPIIMZUKVI"/);
+  }
+
+  // Broad access (T3) from a browser, which only confirms: read-only plus Rechazar. With biometrics, one tap.
+  const web = view({ task: 'x', tier: 'T3' }, { strongAuth: false });
+  assert.equal(approveBtn(web), '');
+  assert.match(web, /aprobalo desde la app de Vía en tu Mac o tu teléfono/);
+  assert.notEqual(approveBtn(view({ task: 'x', tier: 'T3' })), '');
+  assert.notEqual(approveBtn(view({ task: 'x', tier: 'T2' }, { strongAuth: false })), '', 'below T3 a browser confirmation is enough');
+
+  // The hash of what is shown: sha256(JSON.stringify([task, context])) -> 6 hex, as the assistant computes it.
+  const { createHash } = await import('node:crypto');
+  const want = createHash('sha256').update(JSON.stringify(['Ejecutar plan', 'PLAN: borrar build/'])).digest('hex').slice(0, 6);
+  assert.equal(await ui.approvalHash({ task: 'Ejecutar plan', context: 'PLAN: borrar build/' }), want);
+  assert.notEqual(await ui.approvalHash({ task: 'Ejecutar planPLAN: borrar build/', context: '' }), want, 'text cannot move between task and context');
+  assert.equal(await ui.approvalHash({ task: 'x' }), createHash('sha256').update(JSON.stringify(['x', ''])).digest('hex').slice(0, 6));
+});
