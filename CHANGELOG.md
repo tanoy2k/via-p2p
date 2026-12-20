@@ -22,6 +22,21 @@ is 0.x, minor versions may break compatibility.
   *Vía Pruebas* now prefixes all remaining notification titles (chat, file, download and update notifications) with
   `PRUEBAS · `.
 
+## [0.15.3] - 2026-12-20
+
+### Added
+- **One-tap approval cards:** agent approval requests from assistant hosts render as a card with who asked,
+  what the agent may do, folders, budget, risks and the exact task. **Aprobar** asks for Touch ID on macOS or the phone
+  lock (fingerprint, face or PIN) on Android before sending; **Rechazar** declines. Buttons appear only on the account's
+  own devices; long tasks must be read to the end first, and cards too long to show whole cannot be approved with a tap.
+  Answers carry a hash of the text shown so the host can refuse a mismatched card.
+- **Labs switch in Ajustes (off by default):** unfinished features, starting with group hooks and programmable
+  reactions, are hidden unless Labs is turned on.
+
+### Changed
+- Notes sent from another device of the same account into a channel this device hosts are stamped as the account's own
+  messages (the device is authenticated by its signed key in the account's device map).
+
 ## [0.15.2] - 2026-12-13
 
 ### Fixed

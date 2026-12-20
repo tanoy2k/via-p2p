@@ -115,6 +115,18 @@ else {
         return core.issueSystemApproval();
       } finally { systemAuthBusy = false; }
     });
+    // One-tap approvals (an assistant's approval card): Touch ID confirms it is the owner before Vía sends "/aprobar".
+    // Only a yes/no comes back; nothing is unlocked or stored. Without Touch ID the screen asks for a confirmation.
+    ipcMain.handle('via:system-auth:confirm', async (event, reason) => {
+      trustedRenderer(event);
+      if (!(await canSystemAuth())) return { available: false, confirmed: false };
+      if (systemAuthBusy) throw new Error('Ya hay una verificación en curso.');
+      const text = String(reason || '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 160) || 'aprobar una acción';
+      systemAuthBusy = true;
+      try { await systemAuth.prompt(text); } catch { return { available: true, confirmed: false }; } finally { systemAuthBusy = false; }
+      trustedRenderer(event);
+      return { available: true, confirmed: true };
+    });
     ipcMain.handle('via:system-auth:configure', async (event, value) => {
       trustedRenderer(event);
       if (typeof value?.enabled !== 'boolean' || systemAuthBusy) throw new Error('Preferencia inválida o autenticación en curso.');

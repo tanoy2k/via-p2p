@@ -5,6 +5,8 @@
 // team, so each expert becomes a room and the team gets its own panel.
 (function () {
   const MAIN = '';
+  // Approval codes: 6-hex (older) or 10-character base32. Anything else never gets buttons.
+  const CODE_RE = /^(?:[0-9A-F]{6}|[A-Z2-7]{10})$/;
 
   const lastRosterCard = (list) => {
     for (let i = (list || []).length - 1; i >= 0; i -= 1) {
@@ -13,6 +15,21 @@
     return null;
   };
   const lastRoster = (list) => lastRosterCard(list)?.crew || (lastRosterCard(list) ? [] : null);
+
+  // How the account already answered an approval card in this thread ('' = not yet): a later message of mine
+  // "/aprobar CODE" or "/rechazar CODE" (from this or another of my devices).
+  function approvalAnswer(list, m) {
+    const code = m?.card?.code;
+    if (!CODE_RE.test(code || '')) return '';
+    const re = new RegExp(`^\\s*/(aprobar|rechazar)\\s+${code}\\b`, 'i');
+    for (let i = (list || []).indexOf(m) + 1; i > 0 && i < list.length; i += 1) {
+      const x = list[i];
+      if (x?.dir !== 'out') continue;
+      const hit = String(x.text || '').match(re);
+      if (hit) return hit[1].toLowerCase() === 'aprobar' ? '✅ Aprobaste' : '❌ Rechazaste';
+    }
+    return '';
+  }
 
   // Summary of a channel's rooms. Returns null when the channel has none.
   function info(peer, list = []) {
@@ -56,7 +73,7 @@
         target.preview = String(m.card?.question || m.card?.title || m.text || '').replace(/[*`#>_-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 90);
       }
     }
-    const pending = isAssistant ? list.filter(m => m?.card?.type === 'approval' && !(m.card.expiresAt && m.card.expiresAt < Date.now())) : [];
+    const pending = isAssistant ? list.filter(m => m?.card?.type === 'approval' && !(m.card.expiresAt && m.card.expiresAt < Date.now()) && !approvalAnswer(list, m)) : [];
     return {
       kind: isAssistant ? 'assistant' : 'channel',
       main: { id: MAIN, name: isAssistant ? (advisor?.name || 'Asesor') : 'General', persona: advisor, ...mainState, working: isWorking(mainState) },
@@ -208,25 +225,108 @@
     return `<div class="v2-crew-sysline" role="status">${m.persona ? personaAvatar(m.persona, esc, 'is-xs') : ''}<span>${esc(c.title || '')}</span></div>`;
   }
 
+  // Approval card buttons only on this account's own devices: a channel this device hosts or mirrors (another device
+  // of the account hosts it), never a channel joined from someone else, and never a card a member wrote.
+  function canAnswerApproval(peer, m) {
+    if (!peer || (peer.kind !== 'space' && peer.kind !== 'channel')) return false;
+    if (peer.remote && !peer.mirror) return false;
+    const from = m?.authorId;
+    if (from && (peer.members || []).some(x => x && !x.isSelf && (x.id === from || x.peerId === from))) return false;
+    return true;
+  }
+
+  // "vence en 9 min" / "vence en 0:42"; '' once past.
+  function expiresLabel(at, now = Date.now()) {
+    const left = Math.floor((Number(at) - now) / 1000);
+    if (!Number.isFinite(left) || left <= 0) return '';
+    if (left < 120) return `vence en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    return `vence en ${Math.ceil(left / 60)} min`;
+  }
+
+  // The 6-hex hash of what the card shows (task and context, as displayed): Aprobar/Rechazar send it with the code so
+  // the assistant can refuse an answer given to a card that is not its own (another local agent reusing a real code
+  // with harmless text). sha256 of JSON.stringify([task, context]) — the array keeps text from moving between the two.
+  async function approvalHash(card) {
+    const shown = JSON.stringify([String(card?.task || '').slice(0, 4000), String(card?.context || '').slice(0, 2000)]);
+    const buf = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(shown));
+    return [...new Uint8Array(buf)].slice(0, 3).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Long enough that it may not fit the reading box: Aprobar waits until it was read to the end (or "Ver todo").
+  const approvalIsLong = (c) => {
+    const text = `${c.context || ''}\n${c.task || ''}`;
+    return text.length > 420 || text.split('\n').length > 10;
+  };
+
+  // An assistant asks the owner to approve an action: what, who asked, what it may touch, the risks and the exact
+  // text it continues from and will run, always visible. Aprobar / Rechazar send "/aprobar CODE #hash" /
+  // "/rechazar CODE #hash" from the account (Aprobar after the biometric check).
+  // opts: { canAnswer, strongAuth, read, expanded, answered }
+  //   strongAuth: this screen can check identity with biometrics (desktop app, Android); a browser only confirms.
+  //   read: the reading box was scrolled to its end (or fits); expanded: "Ver todo" was tapped.
+  function approvalHtml(m, esc, peerId, doneCodes, opts) {
+    const c = m.card;
+    const cap = (v, n) => String(v || '').slice(0, n);
+    const expired = c.expiresAt && c.expiresAt < Date.now();
+    const done = doneCodes?.get?.(c.code) || opts.answered || '';
+    const closed = Boolean(expired || done);
+    const list = (v, n) => (Array.isArray(v) ? v : []).slice(0, n).map(x => cap(x, 160)).filter(Boolean);
+    const tools = list(c.tools, 16), folders = list(c.folders, 12), risks = list(c.risks, 6);
+    const fact = (label, value) => (value ? `<div class="v2-appr-fact"><dt>${label}</dt><dd>${value}</dd></div>` : '');
+    const facts = [
+      fact('Lo pidió', esc(cap(c.requester, 160))),
+      fact('Puede', tools.map(esc).join(', ')),
+      fact('Carpetas', folders.map(f => `<span class="v2-appr-path">${esc(f)}</span>`).join('')),
+      fact('Presupuesto', esc([cap(c.budget, 60), cap(c.model, 40)].filter(Boolean).join(' · '))),
+    ].join('');
+    const task = cap(c.task, 4000);
+    const context = cap(c.context, 2000);
+    const truncated = c.truncated === true || String(c.task || '').length > 4000 || String(c.context || '').length > 2000;
+    const long = approvalIsLong({ task, context });
+    const expanded = Boolean(opts.expanded);
+    const read = !long || expanded || Boolean(opts.read);
+    const timer = !closed && c.expiresAt ? expiresLabel(c.expiresAt) : '';
+    const code = esc(c.code);
+    const reject = `<button type="button" class="v2-btn is-danger" data-v2-appr-reject="${code}" data-v2-appr-msg="${esc(m.id || '')}" data-v2-crew-peer="${esc(peerId)}">Rechazar</button>`;
+    let foot;
+    if (done) foot = `<div class="v2-crew-card-state">${esc(done)}</div>`;
+    else if (expired) foot = '<div class="v2-crew-card-state">Venció sin respuesta</div>';
+    else if (!opts.canAnswer || !CODE_RE.test(c.code || '')) foot = '<div class="v2-crew-card-state">Solo el dueño de la cuenta puede aprobar esto.</div>';
+    else if (truncated) {
+      foot = `<div class="v2-crew-card-state">Muy largo para aprobar con un toque: revisalo en la terminal y aprobalo ahí.</div>
+        <div class="v2-crew-card-actions v2-appr-actions">${reject}</div>`;
+    } else if (c.tier === 'T3' && !opts.strongAuth) {
+      foot = `<div class="v2-crew-card-state">Acceso amplio: aprobalo desde la app de Vía en tu Mac o tu teléfono (con huella).</div>
+        <div class="v2-crew-card-actions v2-appr-actions">${reject}</div>`;
+    } else {
+      foot = `${read ? '' : '<div class="v2-appr-hint" data-v2-appr-hint>Leé hasta el final para aprobar</div>'}
+      <div class="v2-crew-card-actions v2-appr-actions">
+        <button type="button" class="v2-btn v2-btn-accent" data-v2-appr-approve="${code}" data-v2-appr-msg="${esc(m.id || '')}" data-v2-crew-peer="${esc(peerId)}" data-v2-appr-title="${esc(cap(c.title, 160))}" ${read ? '' : 'disabled'}>Aprobar</button>
+        ${reject}
+      </div>`;
+    }
+    const body = [
+      context ? `<span class="v2-appr-label">Sigue de su última respuesta</span><blockquote class="v2-appr-quote">${esc(context)}</blockquote>` : '',
+      task ? `<span class="v2-appr-label">Encargo, texto exacto</span><blockquote class="v2-appr-quote">${esc(task)}</blockquote>` : '',
+    ].join('');
+    return `<div class="v2-crew-card is-approval v2-appr ${closed ? 'is-closed' : ''}" data-v2-appr-code="${code}">
+      <div class="v2-appr-head">
+        <span class="v2-appr-badge">Pide tu aprobación</span>
+        ${timer ? `<span class="v2-appr-timer" data-v2-appr-expires="${Number(c.expiresAt)}">${timer}</span>` : ''}
+      </div>
+      <strong class="v2-appr-title">${esc(cap(c.title, 160) || 'Aprobación requerida')}</strong>
+      ${facts ? `<dl class="v2-appr-facts">${facts}</dl>` : ''}
+      ${risks.length ? `<div class="v2-appr-risks" role="note"><strong>Riesgos</strong><ul>${risks.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}
+      ${body ? `<div class="v2-appr-read ${long && !expanded ? 'is-scroll' : ''}" ${long && !read ? `data-v2-appr-read="${code}" tabindex="0"` : ''}>${body}</div>
+        ${long && !expanded ? `<button type="button" class="v2-appr-more" data-v2-appr-more="${esc(m.id || '')}" data-v2-appr-code="${code}">Ver todo</button>` : ''}` : ''}
+      ${foot}
+    </div>`;
+  }
+
   function cardHtml(m, esc, peerId, doneCodes) {
     const c = m?.card;
     if (!c) return '';
-    if (c.type === 'approval') {
-      const expired = c.expiresAt && c.expiresAt < Date.now();
-      const done = doneCodes?.get?.(c.code);
-      const risks = (c.risks || []).map(r => `<li>${esc(r)}</li>`).join('');
-      return `<div class="v2-crew-card is-approval ${expired || done ? 'is-closed' : ''}">
-        <div class="v2-crew-card-head"><span aria-hidden="true">🔐</span><strong>${esc(c.title || 'Aprobación requerida')}</strong></div>
-        ${risks ? `<ul class="v2-crew-card-risks">${risks}</ul>` : ''}
-        ${done ? `<div class="v2-crew-card-state">${esc(done)}</div>`
-          : expired ? '<div class="v2-crew-card-state">Venció sin aprobar</div>'
-            : `<div class="v2-crew-card-actions">
-              <button type="button" class="v2-btn v2-btn-accent" data-v2-crew-cmd="/aprobar ${esc(c.code)}" data-v2-crew-peer="${esc(peerId)}" data-v2-crew-code="${esc(c.code)}">Aprobar</button>
-              <button type="button" class="v2-btn" data-v2-crew-dismiss="${esc(c.code)}">Ignorar</button>
-              <code>${esc(c.code)}</code>
-            </div>`}
-      </div>`;
-    }
+    if (c.type === 'approval') return approvalHtml(m, esc, peerId, doneCodes, arguments[5] || {});
     if (c.type === 'question') {
       const answered = Boolean(arguments[4]);
       const opts = (c.options || []).map((o, i) => c.multiple
@@ -248,7 +348,7 @@
   }
 
   // Team panel (opened from the header or the sidebar "Equipo" button).
-  function crewPanelHtml(peer, inf, esc) {
+  function crewPanelHtml(peer, inf, esc, opts = {}) {
     const money = (v) => (Number.isFinite(v) ? `USD ${v.toFixed(2)}` : '');
     const sub = inf.billing !== 'api';
     const can = { T0: 'Consulta y lee', T1: 'Puede editar archivos', T2: 'Edita, compila y prueba', T3: 'Acceso amplio · pide aprobación' };
@@ -275,7 +375,7 @@
     const advisor = inf.roster.find(p => p.coordinates);
     const others = inf.roster.filter(p => !p.coordinates);
     const pend = inf.pending.length
-      ? `<section class="v2-crew-section"><h4>Pendientes de aprobación</h4>${inf.pending.map(m => cardHtml(m, esc, peer.id)).join('')}</section>` : '';
+      ? `<section class="v2-crew-section"><h4>Pendientes de aprobación</h4>${inf.pending.map(m => cardHtml(m, esc, peer.id, null, '', { canAnswer: canAnswerApproval(peer, m), ...(opts.approval || {}), read: Boolean(opts.approval?.read?.has?.(m.card.code)) })).join('')}</section>` : '';
     const billing = inf.billing
       ? `<p class="v2-crew-billing ${sub ? '' : 'is-api'}">${sub ? '💳 Suscripción de Claude: los montos son lo que costaría a precio de API y no se cobran. Pasar el tope solo avisa.' : '💳 API: los montos se cobran por uso. Al llegar al tope el asistente se frena.'}</p>` : '';
     return `<div class="v2-crew-panel">
@@ -301,5 +401,5 @@
     return r ? r.name : roomId;
   }
 
-  window.ViaRoomsUi = { MAIN, info, teamPaneHtml, blobSvg, personaAvatar, noticeLineHtml, visible, inRoom, sidebarHtml, collapsedCountLabel, authorHtml, cardHtml, crewPanelHtml, title };
+  window.ViaRoomsUi = { MAIN, info, teamPaneHtml, blobSvg, personaAvatar, noticeLineHtml, visible, inRoom, sidebarHtml, collapsedCountLabel, authorHtml, cardHtml, crewPanelHtml, title, canAnswerApproval, expiresLabel, approvalAnswer, approvalHash };
 })();

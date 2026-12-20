@@ -221,6 +221,10 @@ test('Canales: mi otro equipo entra como dueño sin fila de integrante; un equip
     assert.equal(A.c.state.channels.find(c => c.id === crew.id).members.length, 0);
     const note = await rpc(bOnA, '/peer/channels/note', 'POST', { channelId: crew.id, text: 'desde el teléfono' });
     assert.equal(note.text, 'desde el teléfono');
+    // My other device writes as my account: agents on the host (an assistant waiting for /aprobar) see the owner.
+    assert.equal(note.authorId, A.c.me.id);
+    assert.equal(note.direction, 'out');
+    assert.equal(note.viaDevice, bOnA.id);
     await assert.rejects(rpc(bOnA, '/peer/channels/catalog/personal'), /acceso/, 'Privado stays on its device');
 
     // Claiming my @nick and ownDevice is not enough: only my signed map counts.

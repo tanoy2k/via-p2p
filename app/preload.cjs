@@ -5,6 +5,7 @@ const api = {
   systemAuthStatus: () => ipcRenderer.invoke('via:system-auth:status'),
   systemAuthUnlock: () => ipcRenderer.invoke('via:system-auth:unlock'),
   systemAuthConfigure: value => ipcRenderer.invoke('via:system-auth:configure', value),
+  systemAuthConfirm: reason => ipcRenderer.invoke('via:system-auth:confirm', String(reason || '').slice(0, 200)),
   onNotificationOpen: callback => ipcRenderer.on('notification-open', (_event, value) => callback(value)),
   onAgentReview: callback => ipcRenderer.on('agent-review', () => callback()),
   preparedRemoteConfig: () => ipcRenderer.invoke('via:remote:prepared'),

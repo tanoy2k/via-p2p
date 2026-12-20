@@ -301,6 +301,29 @@ A program that embeds the host (`createAgentHost`) can add operations of its own
 - **Time.** The connection is dropped after 20 s, but the handler is not stopped: keep it short or let it finish
   on its own. `askHost` is the client side and waits 1.5 s by default (`timeoutMs`).
 
+## Approval cards (one tap)
+
+An assistant in a channel can post an `approval` card: title, who asked, what it may do, its
+folders, the risks, and the exact task plus the reply it continues from. On the account's own devices (a channel this
+device hosts or another of its devices hosts), **Aprobar** asks for Touch ID on the desktop app or the phone's
+fingerprint, face or PIN on Android (a plain confirmation in a browser), then sends `/aprobar CODE #hash` from the
+account. **Rechazar** sends `/rechazar CODE #hash`.
+
+- Nothing approvable is hidden. The context is always shown. A long text sits in a scroll box, and Aprobar stays
+  disabled until the box was scrolled to its end or "Ver todo" was tapped. A card whose text was cut to fit
+  (`truncated`) has no Aprobar: approve it in the terminal.
+- `#hash` is `sha256(JSON.stringify([task, context]))`, first 6 hex characters, over the text the card shows. The
+  assistant compares it with the hash of its own request and refuses a mismatch, so a card with harmless text that
+  reuses a real code cannot approve. A typed `/aprobar CODE` without a hash is still accepted.
+- A browser (no biometrics) gets no one-tap Aprobar for broad-access (T3) cards.
+- A note from another device of the account, in a channel this device hosts, is stored as the account's own message
+  (`authorId` = the account, `direction: 'out'`, and `viaDevice`).
+
+**Known limit: biometrics are not attested.** The biometric check runs on the screen before the message is sent; the
+assistant sees an ordinary message from the account and cannot prove a fingerprint was used. Anyone who can send
+messages as the account (an unlocked device of the account, its local API) can approve without biometrics. A signed,
+attested biometric stamp that the assistant could require is not implemented.
+
 ## What is not included
 
 - **Tools and actions.** The bundled brain cannot run commands, read or write files, browse or call APIs.

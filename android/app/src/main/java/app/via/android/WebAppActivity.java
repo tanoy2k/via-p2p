@@ -1010,6 +1010,27 @@ public class WebAppActivity extends ComponentActivity {
                 runOnUiThread(() -> CallService.markAnswered(WebAppActivity.this, callId));
             }
 
+            /** Approval cards: can the phone check who is there (screen lock set)? */
+            @JavascriptInterface
+            public boolean canConfirmIdentity(String bt) {
+                if (!bridgeOk(bt, "canConfirmIdentity")) return false;
+                return ApprovalPrompt.available(WebAppActivity.this);
+            }
+
+            /**
+             * Approval cards: shows the system fingerprint/face/PIN sheet and answers
+             * window.__viaIdentityConfirmed(requestId, ok) in the app's own page. Only a yes/no goes back.
+             */
+            @JavascriptInterface
+            public void confirmIdentity(String bt, String requestId, String reason) {
+                if (!bridgeOk(bt, "confirmIdentity")) return;
+                final String id = requestId == null ? "" : (requestId.length() > 64 ? requestId.substring(0, 64) : requestId);
+                runOnUiThread(() -> ApprovalPrompt.show(WebAppActivity.this, reason, ok -> {
+                    String js = "window.__viaIdentityConfirmed && window.__viaIdentityConfirmed(" + org.json.JSONObject.quote(id) + "," + ok + ")";
+                    if (webView != null && mainFrameIsApp) webView.evaluateJavascript(js, null);
+                }));
+            }
+
             @JavascriptInterface
             public void stopIncoming(String bt) {
                 if (!bridgeOk(bt, "stopIncoming")) return;
