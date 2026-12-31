@@ -1,0 +1,35 @@
+{
+  "request": {
+    "id": "req_ABCDEFGH12",
+    "acct": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "targetAddr": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "devicePub": "MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=",
+    "sid": "c2lkLXNlY3JldC0xNi1i",
+    "exp": 1767225600000,
+    "net": "production"
+  },
+  "pin": "042917",
+  "transcript": "via-link-req-v1\nreq_ABCDEFGH12\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nMCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n67b41e027a3cd4acf57f90159f65bafa0aa30a4fa38783a2f2ea6c43602c7d86\n1767225600000\nproduction",
+  "offerProof": "cqtG9BLAujQ9F90I7P-wOX_JKUa5Vt_BUcjFvXv9P6Q",
+  "pinProof": "GB598oQ3B7XOA58lKWLr02bT5S8xM_l9S0SnOyZ6CZE",
+  "requesterAddr": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "n": "bm9uY2Utam9pbi0xMg",
+  "signed": {
+    "map": {
+      "v": 1,
+      "account": "MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=",
+      "nick": "ana",
+      "version": 2,
+      "issuedAt": 1,
+      "devices": [
+        {
+          "id": "x",
+          "name": "Mac"
+        }
+      ]
+    },
+    "sig": "c2ln"
+  },
+  "acceptMessage": "via-link-accept-v1\nreq_ABCDEFGH12\ndddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n726bee849836e2dfa147f5b16c2bc71afb88a604353069e8b5930b0c46b67939",
+  "joinAcceptMessage": "via-join-accept-v1\nbm9uY2Utam9pbi0xMg\ndddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n726bee849836e2dfa147f5b16c2bc71afb88a604353069e8b5930b0c46b67939"
+}

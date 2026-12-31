@@ -216,7 +216,7 @@ export class RemoteChat {
     };
   }
   async receive(frame) {
-    if(frame.type==='challenge'){this.send({type:'auth',publicKey:crypto.createPublicKey(this.core.identity.public.publicKey).export({type:'spki',format:'der'}).toString('base64url'),signature:signature(this.core.identity.private.signingKey,`via-relay-auth-v1\n${addressOf(this.core.identity.public.publicKey)}\n${frame.nonce}`),allowed:this.core.state.peers.map(p=>addressOf(p.publicKey)),allowAnonymous:this.core.state.preferences?.allowAnonymousMessages!==false});return;}
+    if(frame.type==='challenge'){this.send({type:'auth',publicKey:crypto.createPublicKey(this.core.identity.public.publicKey).export({type:'spki',format:'der'}).toString('base64url'),signature:signature(this.core.identity.private.signingKey,`via-relay-auth-v1\n${addressOf(this.core.identity.public.publicKey)}\n${frame.nonce}`),allowed:[...this.core.state.peers.map(p=>addressOf(p.publicKey)),...(this.core.accountLink?.relayAllowed()||[])].slice(0,100),allowAnonymous:this.core.state.preferences?.allowAnonymousMessages!==false||Boolean(this.core.accountLink?.relayWindowOpen())});return;}
     if(frame.type==='limited'){this.blocked=true;this.blockedUntil=(Math.floor(Date.now()/86400000)+1)*86400000;return;}
     if(typeof frame.type==='string'&&frame.type.startsWith('mailbox.'))return this.core.mailbox?.frame(frame);
     if(frame.type==='group.stored'||frame.type==='group.chain'){const k=`${frame.type}:${frame.slot}`;const w=this.groupWait?.get(k);if(w&&w(frame)!==false)this.groupWait.delete(k);return;}
@@ -264,6 +264,10 @@ export class RemoteChat {
       this.tick();
       return;
     }
+    // Easy device linking (core/account-link.js): frames from a device that is not a contact yet, each checked there.
+    if(frame.payload?.type==='link.request'){this.core.accountLink?.onRequest(frame);return;}
+    if(frame.payload?.type==='link.accept'){await this.core.accountLink?.onAccept(frame).catch(()=>{});return;}
+    if(frame.payload?.type==='join.accept'){await this.core.accountLink?.onJoinAccept(frame).catch(()=>{});return;}
     let peer=this.core.state.peers.find(p=>addressOf(p.publicKey)===frame.from);
     if(!peer){
       const allowAnon=this.core.state.preferences?.allowAnonymousMessages!==false;

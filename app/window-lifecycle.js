@@ -37,3 +37,58 @@ export class WindowLifecycle {
     return true;
   }
 }
+
+// One automatic retry per incident. A renderer must survive 10s to reset the budget.
+export function recoverWindow(target, { load, decide, quit, canOpen }) {
+  const wc = target.webContents;
+  let generation = 0, retried = false, closed = false, timer, waiting = false;
+  const live = () => !closed && canOpen() && !target.isDestroyed() && !wc.isDestroyed();
+  function fail(stage, code) {
+    if (waiting || !live()) return;
+    waiting = true;
+    generation++;
+    clearTimeout(timer);
+    console.warn('Vía', stage, /^(-?\d+|ERR_[A-Z_]+)$/.test(String(code)) ? code : 'FAILED', Number(retried));
+    if (!retried) {
+      retried = true;
+      timer = setTimeout(attempt, 400);
+      return;
+    }
+    decide().then(retry => {
+      if (!live()) return;
+      if (!retry) return quit();
+      retried = false;
+      attempt();
+    }, () => { if (live()) quit(); });
+  }
+  function attempt() {
+    if (!live()) return;
+    waiting = false;
+    const current = ++generation;
+    timer = setTimeout(() => fail('timeout'), 20000);
+    try {
+      load().then(() => {
+        if (current !== generation || !live()) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => { retried = false; }, 10000);
+      }, error => {
+        if (current !== generation) return;
+        if (error.code === 'ERR_ABORTED') clearTimeout(timer);
+        else fail('load', error.code);
+      });
+    } catch (error) { fail('load', error.code); }
+  }
+  const failed = (_, code, _description, _url, main) => {
+    if (main && code !== -3) fail('frame', code);
+  };
+  const gone = () => fail('renderer');
+  wc.on('did-fail-load', failed);
+  wc.on('render-process-gone', gone);
+  target.once('closed', () => {
+    closed = true;
+    clearTimeout(timer);
+    wc.off('did-fail-load', failed);
+    wc.off('render-process-gone', gone);
+  });
+  attempt();
+}

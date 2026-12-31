@@ -1,6 +1,6 @@
 {
   "name": "via-desktop",
-  "version": "0.15.3",
+  "version": "0.15.6",
   "private": true,
   "author": "Fabio Italiano",
   "license": "MIT",
@@ -12,6 +12,7 @@
     "web": "node scripts/start-web.mjs",
     "dev": "node scripts/dev.js",
     "mcp": "node app/mcp.js",
+    "bench": "electron scripts/bench-renderer.cjs",
     "test": "node --test test/*.test.js",
     "test:ci": "node --test --test-reporter=dot --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=test-results.log test/*.test.js",
     "theme:validate": "node scripts/validate-theme.mjs",

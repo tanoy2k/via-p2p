@@ -1,27 +1,33 @@
+import { desktopSession } from './desktop-session.js';
 import { app, BrowserWindow, Tray, Menu, ShareMenu, nativeImage, safeStorage, shell, Notification, ipcMain, dialog, nativeTheme, screen, systemPreferences, powerMonitor, desktopCapturer, session } from 'electron';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { localVaultProtection } from '../core/local-vault.js';
 import { createSystemAuth } from '../core/system-auth.js';
-import { WindowLifecycle } from './window-lifecycle.js';
+import { WindowLifecycle, recoverWindow } from './window-lifecycle.js';
 import { GuestTunnel } from '../core/tunnel.js';
 import { ViaCore } from '../core/service.js';
 import { linksIn } from '../core/link-preview.js';
 import { readPublicSocialEmbed } from './social-embed.js';
+import { planLabsMigration, migrateLabs, LABS_HELPER_FLAG, encodeHelperReply, decodeHelperReply } from './labs-migration.js';
+import os from 'node:os';
 
 // Allow direct LAN IP ICE candidates so Mac <-> Android WebView connect over local Wi-Fi without NAT hairpinning
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 // The name also names the macOS Keychain entry of the safeStorage key that wraps the vault: never change it.
-app.setName('Vía');
+// Exception: the hidden helper copy that reads a Vía Labs vault runs as "Via Labs" (app/labs-migration.js).
+const LABS_HELPER = process.platform === 'darwin' && process.argv.includes(LABS_HELPER_FLAG);
+app.setName(LABS_HELPER ? 'Via Labs' : 'Vía');
 nativeTheme.themeSource = 'dark';
 // Red de pruebas (docs/test-network.md): `--canary` opens a separate profile (its own folder, account, single-instance
 // lock and port) stamped for the test network; it never shares data with the real profile and takes no via: links.
 const isCanary = process.argv.includes('--canary') || process.env.VIA_NETWORK === 'canary';
 const resolvedUserData = process.env.VIA_USER_DATA_DIR
   || path.join(app.getPath('appData'), 'Via', ...(isCanary ? ['canary'] : []));
-app.setPath('userData', resolvedUserData);
+app.setPath('userData', LABS_HELPER ? path.join(os.tmpdir(), `via-labs-helper-${process.pid}`) : resolvedUserData);
 let core, window, tray, quitting = false;
 let createMainWindow;
 const windows = new WindowLifecycle({ create: () => createMainWindow?.(), canOpen: () => !quitting,
@@ -42,8 +48,87 @@ function receivePairInvitation(url) {
   if (windows.send('pair-invitation', url)) pendingPairInvitation = null;
 }
 app.on('open-url', (event, url) => { event.preventDefault(); receivePairInvitation(url); });
-const single = app.requestSingleInstanceLock();
-if (!single) app.quit();
+// The helper decrypts only the fixed Labs vault (never input from outside), only while Vía has no account of its
+// own, answers on stdout and removes its throwaway profile; it never opens a window or a core.
+function runLabsDecryptHelper() {
+  app.dock?.hide?.();
+  const scratch = app.getPath('userData');
+  const viaData = path.join(app.getPath('appData'), 'Via', 'data');
+  app.whenReady().then(async () => {
+    let out;
+    try {
+      if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('El almacén seguro no está disponible.');
+      let viaHasData = false;
+      try { viaHasData = readdirSync(viaData).some(n => !n.startsWith('.')); } catch {}
+      if (viaHasData) throw new Error('Vía ya tiene datos en este equipo; no se reemplazan.');
+      const input = readFileSync(path.join(app.getPath('appData'), 'ViaLabs', 'data', 'vault'));
+      out = { data: Buffer.from((await safeStorage.decryptStringAsync(input)).result, 'utf8').toString('base64') };
+    } catch (error) { out = { error: String(error?.message || error) }; }
+    process.stdout.write(encodeHelperReply(out), () => {
+      try { rmSync(scratch, { recursive: true, force: true }); } catch {}
+      app.exit(0);
+    });
+  });
+}
+// Runs the helper copy of this app and returns the plaintext of the Labs vault (only over the child's stdout pipe).
+// The helper reads the vault itself; the bytes migrateLabs already read are not sent anywhere.
+function decryptWithLabsKey() {
+  return new Promise((resolve, reject) => {
+    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; delete env.VIA_USER_DATA_DIR; delete env.VIA_DATA_DIR;
+    const args = app.isPackaged ? [LABS_HELPER_FLAG] : [app.getAppPath(), LABS_HELPER_FLAG];
+    const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'ignore'], env });
+    let stdout = '';
+    const timer = setTimeout(() => { child.kill(); reject(new Error('La Mac no respondió a tiempo (¿quedó abierto el pedido de contraseña?).')); }, 180000);
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.on('error', error => { clearTimeout(timer); reject(error); });
+    child.on('close', () => {
+      clearTimeout(timer);
+      try { rmSync(path.join(os.tmpdir(), `via-labs-helper-${child.pid}`), { recursive: true, force: true }); } catch {}
+      try { resolve(decodeHelperReply(stdout)); } catch (error) { reject(error); } finally { stdout = ''; }
+    });
+  });
+}
+// First run after the Labs build: offer to bring the account over (never touches the Labs folder).
+async function offerLabsMigration(userData) {
+  let plan = planLabsMigration({ from: path.join(app.getPath('appData'), 'ViaLabs'), to: userData, canary: isCanary, dataDirOverride: process.env.VIA_DATA_DIR || process.env.VIA_USER_DATA_DIR || '' });
+  if (!plan.offer) return;
+  const { response } = await dialog.showMessageBox({
+    type: 'question', message: 'Encontramos tu cuenta de Via Labs. ¿La traemos a Vía?',
+    detail: 'Vas a ver tus chats y contactos. La Mac te va a pedir tu contraseña una vez. Via Labs queda como estaba.',
+    buttons: ['Traer mi cuenta', 'Empezar de cero'], defaultId: 0, cancelId: 1
+  });
+  if (response !== 0) return;
+  for (;;) {
+    plan = planLabsMigration({ from: plan.from, to: plan.to, canary: isCanary });
+    if (!plan.offer) return;
+    if (plan.running) {
+      const { response: r } = await dialog.showMessageBox({ type: 'warning', message: 'Cerrá Via Labs para traer tu cuenta',
+        detail: 'Salí de Via Labs (Cmd+Q, también desde su ícono arriba) y tocá «Ya la cerré».', buttons: ['Ya la cerré', 'Empezar de cero'], defaultId: 0, cancelId: 1 });
+      if (r !== 0) return;
+      continue;
+    }
+    try {
+      await migrateLabs(plan, { decryptLabs: decryptWithLabsKey, protect: text => safeStorage.encryptStringAsync(text), unprotect: async bytes => (await safeStorage.decryptStringAsync(bytes)).result,
+        confirm: async ({ nick }) => (await dialog.showMessageBox({ type: 'question',
+          message: nick ? `Vas a traer la cuenta @${nick}` : 'Vas a traer tu cuenta de Via Labs',
+          detail: 'Se copian tus chats, contactos y equipos a Vía. Via Labs queda como estaba.',
+          buttons: ['Traer', 'Empezar de cero'], defaultId: 0, cancelId: 1 })).response === 0 });
+      await dialog.showMessageBox({ type: 'info', message: 'Ya no abras Via Labs: tu cuenta ahora está en Vía',
+        detail: 'Via Labs quedó como estaba, como respaldo. Seguí usando Vía en esta Mac.', buttons: ['Entendido'] });
+      return;
+    } catch (error) {
+      if (error?.code === 'CANCELLED') return;
+      const { response: r } = await dialog.showMessageBox({ type: 'error', message: 'No pudimos traer tu cuenta',
+        detail: `${error?.message || error} Via Labs quedó intacta.`, buttons: ['Reintentar', 'Empezar de cero', 'Salir'], defaultId: 0, cancelId: 2 });
+      if (r === 0) continue;
+      if (r === 2) { quitting = true; app.exit(0); }
+      return;
+    }
+  }
+}
+const single = LABS_HELPER ? false : app.requestSingleInstanceLock();
+if (LABS_HELPER) runLabsDecryptHelper();
+else if (!single) app.quit();
 else {
   app.on('second-instance', (_event, args) => { windows.show(); if (process.platform === 'darwin') app.focus({ steal: true }); const url = args.find(arg => isSupportedViaDeepLink(arg)); if (url) receivePairInvitation(url); });
   app.on('window-all-closed', () => {});
@@ -63,10 +148,33 @@ else {
   });
   app.whenReady().then(async () => {
     if (process.platform !== 'linux' && !await safeStorage.isAsyncEncryptionAvailable()) throw new Error('Vía necesita el almacén seguro del sistema para guardar las claves.');
+    if (process.platform !== 'linux') await offerLabsMigration(app.getPath('userData'));
     const directory = process.env.VIA_DATA_DIR || path.join(app.getPath('userData'), 'data');
-    const protection = process.platform === 'linux' ? await localVaultProtection(directory) : { protect: text => safeStorage.encryptStringAsync(text), unprotect: async bytes => (await safeStorage.decryptStringAsync(bytes)).result };
-    const tunnelBinary = app.isPackaged ? path.join(process.resourcesPath, 'cloudflared', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared') : fileURLToPath(new URL(`../vendor/cloudflared/cloudflared-${process.platform}-${process.arch}${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
-    core = await new ViaCore({ socialEmbed: readPublicSocialEmbed, tunnel: new GuestTunnel(tunnelBinary), directory, peerPort: isCanary ? 47457 : 47437, storage: 'os', network: isCanary ? 'canary' : 'production', ...protection }).start();
+    const profileSession = desktopSession(directory, async () => {
+      const auth = createSystemAuth({ platform: process.platform, systemPreferences });
+      while (!quitting) {
+        try {
+          if (await auth.available()) {
+            await auth.prompt('volver a entrar a Vía en este equipo');
+            return !quitting;
+          }
+        } catch { /* Cancellation keeps the profile offline. */ }
+        if (quitting) return false;
+        const { response } = await dialog.showMessageBox({
+          type: 'warning', message: 'Vía sigue desconectada',
+          detail: `Verificá tu identidad con ${auth.label || 'el sistema'} para volver a entrar.`,
+          buttons: ['Reintentar', 'Salir'], defaultId: 0, cancelId: 1
+        });
+        if (response !== 0) return false;
+      }
+      return false;
+    });
+    core = await profileSession.start(async () => {
+      const protection = process.platform === 'linux' ? await localVaultProtection(directory) : { protect: text => safeStorage.encryptStringAsync(text), unprotect: async bytes => (await safeStorage.decryptStringAsync(bytes)).result };
+      const tunnelBinary = app.isPackaged ? path.join(process.resourcesPath, 'cloudflared', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared') : fileURLToPath(new URL(`../vendor/cloudflared/cloudflared-${process.platform}-${process.arch}${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
+      return new ViaCore({ socialEmbed: readPublicSocialEmbed, tunnel: new GuestTunnel(tunnelBinary), directory, peerPort: isCanary ? 47457 : 47437, storage: 'os', network: isCanary ? 'canary' : 'production', ...protection }).start();
+    });
+    if (!core) { app.quit(); return; }
     app.setName(isCanary ? 'Vía · Red de pruebas' : 'Vía');
     if (app.isPackaged && !isCanary) app.setAsDefaultProtocolClient('via');
     // 'Abrir red de pruebas' (Settings): the same app, as a second, separate instance.
@@ -99,6 +207,19 @@ else {
       }
     });
     let systemAuthBusy = false;
+    ipcMain.handle('via:session:logout', async event => {
+      trustedRenderer(event);
+      if (systemAuthBusy || quitting) throw new Error('Hay una operación en curso.');
+      systemAuthBusy = true;
+      try {
+        if (!core.identity.private.systemApprovalEnabled || !await canSystemAuth()) {
+          throw new Error('Configurá la autenticación del sistema antes de cerrar sesión.');
+        }
+        trustedRenderer(event);
+        await profileSession.lock();
+        app.quit();
+      } finally { systemAuthBusy = false; }
+    });
     ipcMain.handle('via:system-auth:status', async event => { trustedRenderer(event); return { available: await canSystemAuth(), label: systemAuth.label, enabled: Boolean(core.identity.private.systemApprovalEnabled), suggestionDismissed: systemAuthSuggestionDismissed }; });
     ipcMain.handle('via:system-auth:dismiss-suggestion', async event => {
       trustedRenderer(event); systemAuthSuggestionDismissed = true;
@@ -126,6 +247,52 @@ else {
       try { await systemAuth.prompt(text); } catch { return { available: true, confirmed: false }; } finally { systemAuthBusy = false; }
       trustedRenderer(event);
       return { available: true, confirmed: true };
+    });
+    // Easy device linking (core/account-link.js): approving a new device of the account happens only here. The system
+    // prompt (Touch ID / password) runs in this process and the core gets a one-shot grant bound to the request and
+    // the device key; there is no HTTP/MCP route for it. Without system authentication it refuses (no PIN-only path).
+    // Names shown in the system password sheet: no control or bidi characters, bounded length.
+    const promptName = (name, fallback) => String(name || '').replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 40) || fallback;
+    const linkReason = name => `sumar ${promptName(name, 'un equipo')} a tu cuenta de Vía`;
+    const linkPrompt = async (reason) => {
+      if (!(await canSystemAuth())) throw Object.assign(new Error('Activá una contraseña o Touch ID en esta Mac para sumar equipos.'), { code: 'NATIVE_UNAVAILABLE' });
+      if (systemAuthBusy) throw new Error('Ya hay una verificación en curso.');
+      systemAuthBusy = true;
+      try { await systemAuth.prompt(reason); } catch { throw Object.assign(new Error('No se confirmó la identidad: el equipo no se sumó.'), { code: 'NATIVE_CANCELLED' }); } finally { systemAuthBusy = false; }
+    };
+    ipcMain.handle('via:account-link:approve', async (event, value) => {
+      trustedRenderer(event);
+      const id = String(value?.id || '').slice(0, 64);
+      const req = core.accountLink.requests().requests.find(r => r.id === id);
+      const key = core.accountLink.pendingKey(id);
+      if (!req || !key) throw new Error('La solicitud venció. Generá un código nuevo.');
+      await linkPrompt(linkReason(req.name));
+      trustedRenderer(event);
+      const grant = core.accountLink.issueGrant('offer', id, key);
+      return core.accountLink.approve({ id, pin: String(value?.pin || '').slice(0, 12), grant, totpCode: String(value?.totpCode || '').slice(0, 12) });
+    });
+    // Give an existing agent integration access to one more channel: system authentication, then a one-shot grant.
+    ipcMain.handle('via:agent-channel:add', async (event, value) => {
+      trustedRenderer(event);
+      const id = String(value?.id || '').slice(0, 64), channelId = String(value?.channelId || '').slice(0, 128);
+      const { grant: agent, channel } = core.agentChannelTarget(id, channelId);
+      if (!(await canSystemAuth())) throw new Error('Activá una contraseña o Touch ID en esta Mac para dar acceso a un canal.');
+      if (systemAuthBusy) throw new Error('Ya hay una verificación en curso.');
+      systemAuthBusy = true;
+      try { await systemAuth.prompt(`dejar que «${promptName(agent.name, 'el agente')}» lea y escriba en «${promptName(channel.name, 'el canal')}»`); }
+      catch { throw new Error('No se confirmó la identidad: el canal no se agregó.'); }
+      finally { systemAuthBusy = false; }
+      trustedRenderer(event);
+      return core.setAgentChannel({ id, channelId, enabled: true, grant: core.issueAgentChannelGrant(id, channelId) });
+    });
+    ipcMain.handle('via:account-link:approve-join', async (event, value) => {
+      trustedRenderer(event);
+      const url = String(value?.url || '').slice(0, 1200);
+      const seen = core.accountLink.inspectJoin(url);
+      await linkPrompt(linkReason(seen.name));
+      trustedRenderer(event);
+      const grant = core.accountLink.issueGrant('join', seen.n, seen.pub);
+      return core.accountLink.approveJoin({ url, grant, totpCode: String(value?.totpCode || '').slice(0, 12) });
     });
     ipcMain.handle('via:system-auth:configure', async (event, value) => {
       trustedRenderer(event);
@@ -634,8 +801,14 @@ a{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;h
         child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
         child.webContents.on('will-navigate', (e) => e.preventDefault());
       });
-      void target.loadURL(`${core.origin}/v2/#session=${core.ownerToken}${process.argv.includes('--show-agents') ? '&view=agents' : ''}`).catch(error => {
-        if (!quitting && !target.isDestroyed()) console.error('No se pudo cargar la ventana de Vía:', error.code || 'LOAD_FAILED');
+      recoverWindow(target, {
+        canOpen: () => !quitting && window === target,
+        load: () => target.loadURL(`${core.origin}/v2/#session=${core.ownerToken}${process.argv.includes('--show-agents') ? '&view=agents' : ''}`),
+        decide: async () => (await dialog.showMessageBox(target, {
+          type: 'error', message: 'No se pudo abrir Vía', detail: 'Podés volver a cargar la ventana o salir y abrir Vía más tarde.',
+          buttons: ['Reintentar', 'Salir'], defaultId: 0, cancelId: 1
+        })).response === 0,
+        quit: () => app.quit()
       });
       return target;
     };

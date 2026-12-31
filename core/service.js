@@ -1,3 +1,4 @@
+import { requireOpenSession } from './session-lock.js';
 import { Coordination } from './coordination.js';
 import { TelegramArchive } from './telegram-archive.js';
 import { ChannelBridges } from './channel-bridges.js';
@@ -34,7 +35,8 @@ import { Chat } from './chat.js';
 import { RemoteChat, relayAllowed } from './remote.js';
 import { RemoteSetup } from './remote-setup.js';
 import { LinkPreviews } from './link-preview.js';
-import { MediaCache } from './media-cache.js';
+import { MessageHistory } from './history.js';
+import { MediaCache, canonicalPreviewKey } from './media-cache.js';
 import { Diagnostics } from './diagnostics.js';
 import { HitlLedger } from './hitl-ledger.js';
 import { PairingEmail } from './pairing-email.js';
@@ -45,6 +47,7 @@ import { renderGuestPage, serveManagedFile, handlePeerRequest } from './peer-rou
 import { importApprovedAgentFile, realAgentPath, executeAgentAction } from './agent-runtime.js';
 import { handleLocalRequest } from './local-http.js';
 import { executeOwnerAction } from './owner-actions.js';
+import { AccountLink, keyFingerprint } from './account-link.js';
 
 const APP_VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const RENDERER = fileURLToPath(new URL('../renderer/', import.meta.url));
@@ -81,8 +84,9 @@ const REMOTE_EVERYDAY_APPROVAL = Symbol('remote everyday approval');
 const REMOTE_STEPUP_APPROVAL = Symbol('remote stepup approval');
 
 export class ViaCore extends EventEmitter {
-  constructor({ directory, protect, unprotect, storage = 'development', discovery = true, peerPort = 47437, localPort = 0, tunnel, socialEmbed, network = 'production', joinedAccount = false, autoAcceptFiles = true } = {}) {
+  constructor({ directory, protect, unprotect, storage = 'development', discovery = true, peerPort = 47437, localPort = 0, tunnel, socialEmbed, network = 'production', joinedAccount = false, autoAcceptFiles = true, deferPreviews = false } = {}) {
     super();
+    requireOpenSession(directory);
     this.network = network === 'canary' ? 'canary' : 'production';
     this.directory = directory;
     // joinedAccount: this device joined an account whose key lives elsewhere (a headless agent host, docs/agent-host.md).
@@ -95,19 +99,34 @@ export class ViaCore extends EventEmitter {
     this.discoveryAllowed = discovery;
     this.peerPort = peerPort; this.tunnel = tunnel;
     this.localPortConfigured = Number(localPort) || 0;
-    this.ready = loadVault(directory, protect, unprotect, os.hostname().replace(/\.local$/, ''), this.network).then(vault => { this.vault = vault; this.identity = vault.value; });
+    this.ready = loadVault(directory, protect, unprotect, os.hostname().replace(/\.local$/, ''), this.network).then(vault => {
+      this.vault = vault; this.identity = vault.value;
+      // A device that joined an account through easy linking stays joined: read before anything can mint or publish.
+      if (this.identity.private?.joined === true) this.joinedAccount = true;
+    });
+    // Boot repair for a join cut short between the vault and the state file (core/account-link.js adopt).
+    this.ready = this.ready.then(() => {
+      const jm = this.identity.private?.joinedMap;
+      if (this.joinedAccount && jm?.signed && !this.state?.account?.signed) {
+        this.state.account = { signed: jm.signed, publishedVersion: jm.signed.map?.version || 0 };
+        this.state.chatIdentity = { ...(this.state.chatIdentity || {}), handle: jm.nick };
+        this.save();
+      }
+    });
     this.ownerToken = token(); this.agentResults = new Map(); this.remoteApprovals = new Map();
     this.x25519 = generateX25519Keypair();
     this.secretVault = new EphemeralSecretVault();
     this.sharePreparations = new Map();
     this.webLoginChallenges = new Map();
+    this.accountLink = new AccountLink(this);
     this.pairingEmail = new PairingEmail();
-    this.stepups = new Map(); this.trusted = new Map(); this.nonces = new Map(); this.rates = new Map();
+    this.stepups = new Map(); this.trusted = new Map(); this.nonces = new Map(); this.rates = new Map(); this.scopeGrants = new Map();
     this.pairInvites = new Map(); this.discoveryStatus = "Iniciando descubrimiento"; this.nearby = new Map(); this.relayNearby = new Map(); this.lastRelayNearbyAt = 0; this.relayNearbyPending = false; this.outgoingPair = new Map(); this.incomingPair = new Map();
     this.presence = new Map(); this.probingPeers = new Set(); this.stopping = false;
     this.stunEndpoint = null; this.lastStunAt = 0; this.probingStun = false;
     this.transfers = new Map(); this.controllers = new Map(); this.activeDownloads = new Map();
     this.file = path.join(directory, 'state.json');
+    this.feedPreviewKeys = new WeakMap();
     this.state = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : {
       version: 1, channels: [{ id: 'personal', name: 'Mis dispositivos', description: 'Archivos y notas entre tus equipos.', color: 'teal', createdAt: Date.now() }],
       files: [], messages: [], peers: [], shares: [], agents: [], activity: [], approvals: [],
@@ -131,7 +150,7 @@ export class ViaCore extends EventEmitter {
     this.telegramArchive = new TelegramArchive(this);
     this.bridges = new ChannelBridges(this);
     this.backupVault = new BackupVault(this);
-    this.mediaCache = new MediaCache(directory);
+    this.mediaCache = new MediaCache(directory, { deferPreviews });
     this.diagnostics = new Diagnostics(directory);
     // Read lazily: the identity loads after this (this.ready) and changes on account recovery.
     this.hitlLedger = new HitlLedger(directory, () => this.identity);
@@ -146,6 +165,12 @@ export class ViaCore extends EventEmitter {
     fs.mkdirSync(path.join(directory, 'tmp'), { recursive: true, mode: 0o700 });
     for (const entry of fs.readdirSync(path.join(directory, 'tmp'))) fs.rmSync(path.join(directory, 'tmp', entry), { force: true });
     this.save();
+    if (process.versions.electron && storage === 'os') {
+      try {
+        this.messageHistory = new MessageHistory(path.join(directory, 'history.sqlite'));
+        this.syncHistory();
+      } catch (error) { console.warn('Búsqueda local no disponible', error.code); }
+    }
   }
   persistPairs() {
     const now = Date.now();
@@ -153,9 +178,26 @@ export class ViaCore extends EventEmitter {
     this.state.outgoingPair = [...this.outgoingPair.values()].filter(p => p && p.expiresAt > now).slice(0, 30);
     this.save();
   }
+  syncHistory() {
+    clearTimeout(this.historyTimer);
+    this.historyTimer = null;
+    if (!this.messageHistory) return;
+    try {
+      this.messageHistory.sync(this.state.messages);
+    } catch (error) {
+      console.warn('Historial SQLite no disponible', error.code);
+      this.messageHistory.close();
+      this.messageHistory = null;
+    }
+  }
   save() {
     fs.writeFileSync(`${this.file}.tmp`, JSON.stringify(this.state, null, 2), { mode: 0o600 });
     fs.renameSync(`${this.file}.tmp`, this.file);
+    // Coalesce bursts of acknowledgements and activity updates.
+    if (this.messageHistory && !this.historyTimer) {
+      this.historyTimer = setTimeout(() => this.syncHistory(), 750);
+      this.historyTimer.unref();
+    }
   }
   audit(action, detail, actor = 'Vos') {
     this.state.activity.unshift({ id: id(), action, detail: cleanText(detail, 300), actor, at: Date.now() });
@@ -268,7 +310,22 @@ export class ViaCore extends EventEmitter {
       agentReviewGroups: REVIEW_GROUPS,
       group: this.channels?.group(), channelInvites: this.state.channelInvites || [], groups: this.groups?.view() || [],
       channels: this.state.channels, files: this.state.files.map(({ path: _path, ...file }) => file),
-      messages: this.state.messages.map(m => {
+      messages: this.state.messages.map((m, index, messages) => {
+        // Older previews are requested by the feed when they approach the viewport.
+        if (index < messages.length - 12) {
+          if (!m?.text || typeof m.text !== 'string' || !this.mediaCache) return m;
+          let memo = this.feedPreviewKeys.get(m);
+          if (memo?.text !== m.text) {
+            const url = m.text.match(/https?:\/\/[^\s<>"']+/i)?.[0]?.replace(/[),.;!?]+$/, '');
+            const key = /^https?:\/\/(?:(?:www|mobile|m)\.)?(?:x|twitter)\.com\//i.test(url) ? canonicalPreviewKey(url) : '';
+            this.feedPreviewKeys.set(m, memo = { text: m.text, key });
+          }
+          if (!memo.key) return m;
+          const hit = this.mediaCache.previews.get(memo.key);
+          if (!hit) return m;
+          const { title, description, site, author, handle, hasVideo } = hit;
+          return { ...m, preview: { ...m.preview, title, description, site, author, handle, hasVideo } };
+        }
         if (!m || typeof m.text !== 'string' || !this.mediaCache) return m;
         const urlM = m.text.match(/https?:\/\/[^\s<>"']+/i);
         if (!urlM) return m;
@@ -324,6 +381,36 @@ export class ViaCore extends EventEmitter {
   trustMinutes() {
     const value = Number(this.identity?.private?.trustMinutes);
     return [5, 15, 60, 480].includes(value) ? value : 15;
+  }
+  // Adding a channel to an agent integration widens what it can read and write: only the native process may do it,
+  // after system authentication, with a one-shot grant bound to {agent, channel} (60 s). Removing needs none.
+  issueAgentChannelGrant(agentId, channelId) {
+    const grant = crypto.randomBytes(24).toString('base64url');
+    this.scopeGrants.set(grant, { agentId: String(agentId), channelId: String(channelId), until: Date.now() + 60000 });
+    return grant;
+  }
+  agentChannelTarget(agentId, channelId) {
+    const grant = this.state.agents.find(a => a.id === agentId);
+    if (!grant || grant.revokedAt) fail('La integración no existe o está revocada.');
+    const channel = this.state.channels.find(c => c.id === channelId);
+    if (!channel) fail('Ese canal no existe.');
+    return { grant, channel };
+  }
+  setAgentChannel({ id, channelId, enabled, grant: token = '' }) {
+    const { grant, channel } = this.agentChannelTarget(String(id || ''), String(channelId || ''));
+    const list = Array.isArray(grant.channelIds) ? grant.channelIds : [];
+    if (enabled === true) {
+      const g = this.scopeGrants.get(String(token));
+      this.scopeGrants.delete(String(token));
+      if (!g || g.until < Date.now() || g.agentId !== grant.id || g.channelId !== channel.id) fail('Confirmá tu identidad en este equipo para dar acceso a un canal.', 403);
+      if (!list.includes(channel.id)) grant.channelIds = [...list, channel.id];
+      this.audit('Canal agregado a una integración', `${grant.name} · ${channel.name || channel.id}`);
+    } else {
+      grant.channelIds = list.filter(c => c !== channel.id);
+      this.audit('Canal quitado de una integración', `${grant.name} · ${channel.name || channel.id}`);
+    }
+    this.save(); this.emit('change');
+    return { id: grant.id, channelIds: grant.channelIds };
   }
   issueApproval() {
     const approval = token();
@@ -473,6 +560,7 @@ export class ViaCore extends EventEmitter {
   }
   storedPath(file) { return path.join(this.directory, 'files', file.id, safeName(file.name)); }
   async start() {
+    requireOpenSession(this.directory);
     await this.ready;
     const holder = await profileHolder(this.directory);
     if (holder) throw Object.assign(Error(`Esta carpeta de Vía ya está abierta en otro proceso (pid ${holder}). Cerralo antes de abrirla de nuevo.`), { code: 'PROFILE_IN_USE', status: 409 });
@@ -828,6 +916,8 @@ export class ViaCore extends EventEmitter {
           id: d.id, name: d.name || 'Vía', chatAlias: d.name || 'Vía', platform: d.platform || 'web', publicKey: pem,
           fingerprint: '', host: '', port: 0, via: { nick, shortHandle: `@${nick}` }, ownDevice: true, addedAt: Date.now(),
         });
+        // Every device of the account hears about a new one (should-fix 6), except on its very first map.
+        if (known) this.emit('incoming', { kind: 'device', title: 'Se sumó un equipo a tu cuenta', body: `${String(d.name || 'Un equipo').slice(0, 40)} · si no fuiste vos, quitalo desde Ajustes → Mis equipos.` });
         changed = true;
       }
       const before = this.state.peers.length;
@@ -848,7 +938,35 @@ export class ViaCore extends EventEmitter {
   accountSummary() {
     const a = this.identity.private.account;
     const signed = this.state.account?.signed || null;
-    return a ? { accountId: a.accountId, version: signed?.map?.version || 0, devices: signed?.map?.devices || [], protected: Boolean(this.state.account?.recovery), published: this.state.account?.publishedVersion || 0 } : null;
+    return a ? { accountId: a.accountId, version: signed?.map?.version || 0, devices: (signed?.map?.devices || []).map(d => ({ ...d, self: d.key === spkiB64(this.me.publicKey), fingerprint: keyFingerprint(d.key) })), protected: Boolean(this.state.account?.recovery), published: this.state.account?.publishedVersion || 0 } : null;
+  }
+  // A fresh authenticator code (one use per 30 s step), for approvals that ask for it next to the native prompt.
+  verifyStepupCode(code) {
+    if (!this.identity.private.totp) return false;
+    const step = verifyTotp(this.identity.private.totp, String(code || '').trim(), this.identity.private.lastTotpStep ?? -1);
+    if (step === null) return false;
+    this.identity.private.lastTotpStep = step;
+    void this.vault.save().catch(() => {});
+    return true;
+  }
+  // Takes a device out of the account (map version + 1, signed by the account key, published). Not this device.
+  async removeAccountDevice(deviceId) {
+    if (this.joinedAccount || !this.identity.private.account?.privateKey) throw Object.assign(new Error('Solo el equipo con la llave de la cuenta puede quitar equipos.'), { status: 409 });
+    const nick = String(this.state.chatIdentity?.handle || '').trim().toLowerCase().replace(/^@+/, '');
+    const cur = this.state.account?.signed;
+    if (!nick || !cur?.map) throw Object.assign(new Error('Tu cuenta todavía no tiene equipos publicados.'), { status: 400 });
+    const target = cur.map.devices.find(d => d.id === deviceId);
+    if (!target) throw Object.assign(new Error('Ese equipo no está en tu cuenta.'), { status: 404 });
+    if (deviceIn(cur.map, this.me.publicKey)?.id === deviceId) throw Object.assign(new Error('No podés quitar este mismo equipo.'), { status: 400 });
+    const a = this.identity.private.account;
+    const signed = await signDeviceMap({ privateKey: a.privateKey, account: a.account, nick, version: cur.map.version + 1, devices: cur.map.devices.filter(d => d.id !== deviceId) });
+    this.state.account = { ...(this.state.account || {}), signed };
+    this.save();
+    await this.publishDirectory(true);
+    if (!this.directoryStatus?.ok) throw Object.assign(new Error(`Quitamos «${target.name}» en este equipo, pero no se pudo publicar en el relay (${this.directoryStatus?.error || 'sin conexión'}). Se reintenta solo; revisá tu conexión.`), { status: 502 });
+    await this.syncAccountDevices().catch(() => {});
+    this.audit('Equipo quitado de la cuenta', target.name);
+    return { removed: deviceId, version: signed.map.version };
   }
   // This device signs the next map version when it is not in the current one (first run or migration).
   async accountMap(nick) {
@@ -907,6 +1025,11 @@ export class ViaCore extends EventEmitter {
     const check = await verifyDeviceMap(data.signed, { nick: clean, account: data.account });
     if (!check.ok) throw Object.assign(new Error(check.error), { status: 502 });
     const { privateKey, totpSecret } = unwrapAccountKey(data.recovery, { phrase });
+    // Recovering puts the account key here: this device is no longer a joined one (core/account-link.js).
+    if (this.identity.private.account?.privateKey && this.identity.private.account.accountId !== check.accountId)
+      this.identity.private.retiredAccounts = [...(this.identity.private.retiredAccounts || []), { ...this.identity.private.account, retiredAt: Date.now() }];
+    delete this.identity.private.joined; delete this.identity.private.joinedMap;
+    this.joinedAccount = false;
     this.identity.private.account = { account: check.map.account, accountId: check.accountId, privateKey };
     this.identity.private.totp = totpSecret; // the 2FA belongs to the account: this device uses the same one
     this.identity.private.lastTotpStep = -1;
@@ -1107,6 +1230,9 @@ export class ViaCore extends EventEmitter {
   }
   async stop() {
     clearTimeout(this.defaultRelayTimer);
+    if (this.historyTimer) this.syncHistory();
+    this.messageHistory?.close();
+    this.messageHistory = null;
     this.stopping = true; this.coordination.stop();
     await this.telegramArchive.stop();
     await this.vault?.flush();
@@ -1127,6 +1253,10 @@ export class ViaCore extends EventEmitter {
     return handleLocalRequest(this, req, res, { rendererDir: RENDERER });
   }
   async action(action, p, auth) {
+    if (action === 'history.search') {
+      if (this.historyTimer) this.syncHistory();
+      return { ids: this.messageHistory?.search(String(p?.peer || ''), p?.query) || [] };
+    }
     if (action === 'discovery.area') return this.setAreaDiscovery(p?.enabled);
     return executeOwnerAction(this, action, p, auth);
   }
@@ -1135,6 +1265,8 @@ export class ViaCore extends EventEmitter {
     if (!Number.isSafeInteger(size) || size < 0 || size > MAX_FILE) fail('El archivo debe pesar como máximo 5 GB.', 413);
     const space = await fsp.statfs(this.directory); if (space.bavail * space.bsize < size + 50 * 1024 ** 2) fail('No hay suficiente espacio disponible.', 507);
     const fileId = id(); const temporary = path.join(this.directory, 'tmp', fileId); const hash = crypto.createHash('sha256'); let written = 0;
+    const folder = path.join(this.directory, 'files', fileId);
+    let created = false, moved = false, destination;
     try {
       await pipeline(stream, new Transform({ transform(chunk, _enc, done) {
         written += chunk.length;
@@ -1143,11 +1275,33 @@ export class ViaCore extends EventEmitter {
       } }), fs.createWriteStream(temporary, { flags: 'wx', mode: 0o600 }));
       const actual = hash.digest('hex');
       if (written !== size || (sha256 && !equal(actual, sha256))) fail('La integridad del archivo no coincide.');
-      await fsp.mkdir(path.join(this.directory, 'files', fileId), { mode: 0o700 });
-      await fsp.rename(temporary, this.storedPath({ id: fileId, name }));
+      await fsp.mkdir(folder, { mode: 0o700 });
+      created = true;
+      destination = this.storedPath({ id: fileId, name });
+      await fsp.rename(temporary, destination);
+      moved = true;
       const file = { id: fileId, channelId, name: safeName(name), size, sha256: actual, createdAt: Date.now(), author };
-      this.state.files.unshift(file); this.audit('Archivo publicado', file.name, author); return file;
-    } catch (error) { await fsp.rm(temporary, { force: true }); throw error; }
+      // Keep the mutation and rollback synchronous so overlapping ingests cannot interleave.
+      const activity = this.state.activity;
+      this.state.files.unshift(file);
+      try {
+        this.state.activity = [{ id: id(), action: 'Archivo publicado', detail: cleanText(file.name, 300), actor: author, at: Date.now() }, ...activity.slice(0, 299)];
+        this.save();
+      } catch (error) {
+        this.state.files.shift();
+        this.state.activity = activity;
+        throw error;
+      }
+      try { this.emit('change'); } catch { console.warn('Archivo guardado. Falló la notificación local.'); }
+      return file;
+    } catch (error) {
+      try {
+        if (moved) await fsp.rm(destination, { force: true });
+        else if (created || error.code !== 'EEXIST') await fsp.rm(temporary, { force: true });
+        if (created) await fsp.rmdir(folder);
+      } catch { console.warn('No se pudo completar la limpieza de la importación.'); }
+      throw error;
+    }
   }
   async createShare(p, actor = 'Vos') {
     // Browser links default to a publicly trusted HTTPS origin, including MCP calls.

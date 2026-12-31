@@ -1053,12 +1053,12 @@ function captureFeedScrollAnchor(peerId = appState.activePeerId) {
   }
   savedScrollTopByPeer.set(peerId, stream.scrollTop);
   const maxScroll = Math.max(0, stream.scrollHeight - stream.clientHeight);
-  if (maxScroll <= 4 || (stream.scrollHeight - stream.scrollTop - stream.clientHeight) < 80) {
+  if (stream.dataset.newer !== 'true' && (maxScroll <= 4 || (stream.scrollHeight - stream.scrollTop - stream.clientHeight) < 80)) {
     const anchor = { atBottom: true, msgId: '', offsetFromTop: 0 };
     feedScrollAnchorByPeer.set(peerId, anchor);
     return anchor;
   }
-  if (stream.scrollTop <= 24 && stream.dataset.v2UserScrolled !== '1') {
+  if (stream.dataset.newer !== 'true' && stream.scrollTop <= 24 && stream.dataset.v2UserScrolled !== '1') {
     const anchor = { atBottom: true, msgId: '', offsetFromTop: 0 };
     feedScrollAnchorByPeer.set(peerId, anchor);
     return anchor;
@@ -1068,8 +1068,17 @@ function captureFeedScrollAnchor(peerId = appState.activePeerId) {
   let picked = null;
   let bestDist = Infinity;
   const targetY = sRect.top + sRect.height * 0.35;
-  for (const row of rows) {
+  // Rows follow visual order. Skip the prefix above the viewport.
+  let lo = 0, hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (rows[mid].getBoundingClientRect().bottom < sRect.top) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < rows.length; i++) {
+    const row = rows[i];
     const r = row.getBoundingClientRect();
+    if (r.top > sRect.bottom) break;
     if (r.height <= 0 || r.bottom < sRect.top || r.top > sRect.bottom) continue;
     const dist = Math.abs((r.top + r.height / 2) - targetY);
     if (dist < bestDist) {
@@ -1079,11 +1088,6 @@ function captureFeedScrollAnchor(peerId = appState.activePeerId) {
   }
   if (picked) {
     const pickedId = picked.row.dataset.v2MsgId || '';
-    if (picked === rows[0] && stream.scrollTop > 80) {
-      const anchor = { atBottom: true, msgId: '', offsetFromTop: 0 };
-      feedScrollAnchorByPeer.set(peerId, anchor);
-      return anchor;
-    }
     const anchor = { atBottom: false, msgId: pickedId, offsetFromTop: picked.offsetFromTop };
     feedScrollAnchorByPeer.set(peerId, anchor);
     return anchor;
@@ -2293,10 +2297,12 @@ function sendCrewCommand(peerId, text, room = '') {
 // (fingerprint, face or PIN) on Android, a plain confirmation in a browser (no biometrics there).
 // -> true only when the person confirmed; cancelling or failing is false and nothing is sent.
 const identityWaits = new Map();
+window.addEventListener?.('pagehide', () => {
+  for (const finish of identityWaits.values()) finish(false);
+});
 window.__viaIdentityConfirmed = (id, ok) => {
   const done = identityWaits.get(id);
   if (!done) return;
-  identityWaits.delete(id);
   done(ok === true);
 };
 async function confirmOwnerIdentity(reason) {
@@ -2308,8 +2314,17 @@ async function confirmOwnerIdentity(reason) {
     if (can) {
       return new Promise(resolve => {
         const id = `id${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-        identityWaits.set(id, resolve);
-        try { android.confirmIdentity(id, text); } catch { identityWaits.delete(id); resolve(false); }
+        const finish = ok => {
+          if (!identityWaits.delete(id)) return;
+          window.clearTimeout?.(timer);
+          resolve(ok === true);
+        };
+        identityWaits.set(id, finish);
+        const timer = window.setTimeout?.(() => {
+          finish(false);
+          if (typeof showToast === 'function') showToast('Venció la verificación. Tocá Aprobar para reintentar.');
+        }, 60000);
+        try { android.confirmIdentity(id, text); } catch { finish(false); }
       });
     }
   }
@@ -2321,6 +2336,259 @@ async function confirmOwnerIdentity(reason) {
   }
   return window.confirm(`¿Confirmás?\n\n${text}`);
 }
+
+// ---- Easy device linking (core/account-link.js, docs/account-link.md) -----------------------------------------------
+// The phone camera always scans the computer screen. A new phone scans the computer's "Vincular un celular" QR; a new
+// computer shows its own QR and the phone scans it from Ajustes → Mis equipos. Approving is native only (Touch ID /
+// password on the Mac, fingerprint on Android): the screen never approves by itself.
+const linkCall = (action, payload = {}) => window.ViaCoreApi.callCoreAction(action, payload);
+const fmtPin = (pin) => String(pin || '').replace(/^(\d{3})(\d{3})$/, '$1 $2');
+let accountLinkTimer = null;
+const accountJoinWaits = new Map();
+function stopAccountLinkPoll() { if (accountLinkTimer) { clearInterval(accountLinkTimer); accountLinkTimer = null; } }
+function finishJoined(nick) {
+  stopAccountLinkPoll();
+  try { localStorage.setItem('via_v2_onboarded', '1'); if (nick) localStorage.setItem('via_last_nick', nick); } catch {}
+  closeDialog('v2-onboarding-dialog');
+  document.getElementById('v2-group-dialog')?.close?.();
+  void tryLoadLiveState().then(() => renderCurrentTab());
+  showToast(`¡Listo! Este equipo ya es parte de tu cuenta @${nick}. Tus chats van a ir apareciendo.`);
+}
+// A) New device: the scanned (or pasted) offer of the computer.
+async function startAccountJoin(url) {
+  try {
+    const ask = await linkCall('account.link.join', { url });
+    if (!ask?.needsConfirm) return;
+    const ok = await groupConfirm('¿Es TU cuenta?', `Vas a sumar este equipo a la cuenta @${ask.nick}. Va a tener tus chats y tus contactos. Seguí solo si esa cuenta es tuya y vos abriste el código en tu computadora recién.`, `Sí, @${ask.nick} es mía`);
+    if (!ok) return;
+    const r = await linkCall('account.link.join', { url, confirm: true });
+    const dlg = groupDialog(`<div class="v2-dialog-head"><div><h2>Escribí este código en la computadora</h2><p class="v2-dialog-sub">En la computadora vas a ver «${esc(appState.user?.name || 'este equipo')} quiere sumarse». Escribí el código y confirmá con tu huella o tu contraseña.</p></div></div>
+      <div class="v2-dialog-body" style="display:flex;flex-direction:column;align-items:center;gap:12px;">
+        <div class="v2-link-pin" aria-label="Código" style="font-family:var(--v2-font-mono);font-size:36px;font-weight:800;letter-spacing:0.12em;color:var(--v2-ink);">${esc(fmtPin(r.pin))}</div>
+        <small class="v2-group-hint" id="v2-link-wait" role="status">Esperando la aprobación de la computadora…</small>
+        <div class="v2-new-ch-actions"><button type="button" class="v2-btn v2-btn-glass" data-v2-link="cancel">Cancelar</button></div>
+      </div>`, 'Código para la computadora');
+    dlg.querySelector('[data-v2-link="cancel"]').addEventListener('click', () => { stopAccountLinkPoll(); dlg.close(); });
+    dlg.addEventListener('close', stopAccountLinkPoll, { once: true });
+    stopAccountLinkPoll();
+    const started = Date.now();
+    accountLinkTimer = setInterval(async () => {
+      try {
+        const st = await linkCall('account.link.status');
+        if (st?.joined) return finishJoined(st.nick || r.nick);
+        const w = dlg.querySelector('#v2-link-wait');
+        if (Date.now() > r.exp + 60000) { stopAccountLinkPoll(); if (w) w.textContent = 'Venció. Pedí un código nuevo en la computadora y volvé a escanear.'; }
+        else if (w && Date.now() - started > 25000 && !w.dataset.hint) { w.dataset.hint = '1'; w.textContent = 'Esperando la aprobación… Si la computadora no muestra ningún pedido, actualizá Vía en la computadora y volvé a intentar.'; }
+      } catch {}
+    }, 1500);
+  } catch (e) { showToast(e?.message || 'No se pudo vincular este equipo.'); }
+}
+// B) New computer: shows its own key; the phone scans it. Then "¿Es TU cuenta?" before adopting.
+async function startComputerJoinStage(stage) {
+  stage.hidden = false;
+  stage.innerHTML = '<small style="color:var(--v2-ink-muted);">Generando código…</small>';
+  const draw = async () => {
+    const q = await linkCall('account.link.join-qr');
+    stage.innerHTML = `<img src="${esc(q.qr)}" alt="Código para tu celular" style="width:196px;height:196px;border-radius:14px;background:#fff;padding:8px;">
+      <small style="font-size:12.5px;color:var(--v2-ink-muted);text-align:center;">En tu celular: <strong>Ajustes → Mis equipos → Vincular una computadora</strong>, y escaneá este código.</small>
+      <small style="font-size:12px;color:var(--v2-ink-muted);">Huella de esta computadora: <span style="font-family:var(--v2-font-mono);">${esc(q.fingerprint)}</span></small>`;
+    return q;
+  };
+  try {
+    let q = await draw();
+    let asked = false;
+    stopAccountLinkPoll();
+    accountLinkTimer = setInterval(async () => {
+      try {
+        const st = await linkCall('account.link.status');
+        if (st?.joined) return finishJoined(st.nick);
+        if (st?.confirm && !asked) {
+          asked = true;
+          const ok = await groupConfirm('¿Es TU cuenta?', `${st.confirm.holderName} quiere sumar esta computadora a la cuenta @${st.confirm.nick}. Va a tener tus chats y tus contactos. Seguí solo si esa cuenta es tuya.`, `Sí, @${st.confirm.nick} es mía`);
+          const res = await linkCall('account.link.confirm', { confirm: ok });
+          if (res?.joined) return finishJoined(res.nick);
+          asked = false;
+          showToast('No se sumó esta computadora.');
+        }
+        if (q.exp - Date.now() < 30000) q = await draw();
+      } catch {}
+    }, 1500);
+  } catch (e) { stage.innerHTML = `<small style="color:var(--v2-ink-muted);">${esc(e?.message || 'No se pudo generar el código.')}</small>`; }
+}
+function askTotpCode(text) {
+  return new Promise((resolve) => {
+    const dlg = groupDialog(`<div class="v2-dialog-head"><div><h2>Código del autenticador</h2><p class="v2-dialog-sub">${esc(text)}</p></div></div>
+      <form class="v2-dialog-body" data-v2-totp-form><input class="v2-input" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Código del autenticador">
+      <div class="v2-new-ch-actions"><button type="button" class="v2-btn v2-btn-glass" data-v2-totp="no">Cancelar</button><button type="submit" class="v2-btn v2-btn-accent">Seguir</button></div></form>`, 'Código del autenticador');
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; dlg.close(); resolve(v); };
+    const form = dlg.querySelector('[data-v2-totp-form]');
+    form.addEventListener('submit', (e) => { e.preventDefault(); finish(form.code.value.replace(/\D/g, '')); });
+    dlg.querySelector('[data-v2-totp="no"]').addEventListener('click', () => finish(''));
+    dlg.addEventListener('close', () => finish(''), { once: true });
+    form.code.focus();
+  });
+}
+// Native calls on Android that answer later through window.__viaAccountJoinDone(id, json).
+function androidNativeCall(start) {
+  return new Promise((resolve) => {
+    const id = `aj${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    accountJoinWaits.set(id, resolve);
+    setTimeout(() => { if (accountJoinWaits.delete(id)) resolve({ error: 'Venció la verificación. Probá de nuevo.' }); }, 90000);
+    try { start(id); } catch { accountJoinWaits.delete(id); resolve({ error: 'No se pudo pedir la huella.' }); }
+  });
+}
+// A computer's code is taken only from Ajustes → Mis equipos (its scanner or its paste box), never from a random scan.
+let accountJoinArmedUntil = 0;
+// B) Account device (the phone): a scanned computer code. Name + fingerprint, then the native fingerprint prompt.
+window.__viaAccountJoinDone = (id, json) => { const done = accountJoinWaits.get(id); if (done) { accountJoinWaits.delete(id); let v = null; try { v = JSON.parse(json); } catch {} done(v || { error: 'Respuesta inválida' }); } };
+async function startApproveComputer(url) {
+  try {
+    const seen = await linkCall('account.link.inspect', { url });
+    const ok = await groupConfirm(`¿Sumar «${seen.name}» a tu cuenta?`, `Huella: ${seen.fingerprint} — tiene que ser la misma que ves en la computadora. Seguí solo si vos abriste Vía en esa computadora recién. Va a tener tus chats y tus contactos.`, 'Aprobar con huella');
+    if (!ok) return;
+    let r;
+    let totpCode = '';
+    if (appState.security?.totpEnabled) {
+      totpCode = await askTotpCode(`Tu cuenta tiene autenticador: escribí el código de 6 dígitos para sumar «${seen.name}».`);
+      if (!totpCode) return;
+    }
+    if (window.ViaAndroidApp?.approveAccountJoin) {
+      r = await androidNativeCall((id) => window.ViaAndroidApp.approveAccountJoin(id, url, totpCode));
+      if (r?.error) throw new Error(r.error);
+    } else if (window.viaDesktop?.accountLinkApproveJoin) {
+      r = await window.viaDesktop.accountLinkApproveJoin({ url, totpCode });
+    } else throw new Error('Aprobá desde la app de Vía en tu celular o tu computadora.');
+    showToast(`Listo: «${seen.name}» se sumó a tu cuenta. Confirmalo en la computadora.`);
+  } catch (e) { showToast(e?.message || 'No se pudo sumar ese equipo.'); }
+}
+async function leaveJoinedAccount(nick) {
+  if (!(await groupConfirm(`¿Sacar este equipo de @${nick}?`, 'Deja de recibir los chats nuevos de esa cuenta. Los chats que ya están en este equipo se quedan acá. Para que deje de ser parte de la cuenta del todo, quitalo también desde el equipo que tiene la llave (Ajustes → Mis equipos → Quitar). Si este equipo tenía una cuenta propia antes, vuelve a esa.', 'Sí, salir'))) return;
+  try {
+    await linkCall('account.link.leave', { confirm: true });
+    appState.accountLink = null;
+    try { localStorage.removeItem('via_v2_onboarded'); } catch {}
+    await tryLoadLiveState();
+    renderCurrentTab();
+    showToast('Listo: este equipo ya no es parte de esa cuenta.');
+  } catch (e) { showToast(e?.message || 'No se pudo salir de la cuenta.'); }
+}
+function devicePlatformLabel(p) {
+  const k = String(p || '').toLowerCase();
+  if (/^(darwin|mac|macos|osx)/.test(k)) return 'Mac';
+  if (/^android/.test(k)) return 'Android';
+  if (/^(win32|windows|win)/.test(k)) return 'Windows';
+  if (/^linux/.test(k)) return 'Linux';
+  if (/^(ios|iphone|ipad)/.test(k)) return 'iPhone';
+  if (/^(web|browser)/.test(k)) return 'Web';
+  if (/^desktop/.test(k)) return 'Computadora';
+  return k ? k.charAt(0).toUpperCase() + k.slice(1, 20) : '';
+}
+function deviceDateLabel(ms) {
+  try {
+    const d = new Date(Number(ms));
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleDateString('es-AR', sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' }).replace('.', '');
+  } catch { return ''; }
+}
+// Ajustes → Mis equipos.
+async function openMyDevicesDialog() {
+  let st = null, acc = null;
+  try { [st, acc] = await Promise.all([linkCall('account.link.status'), linkCall('account.status')]); } catch (e) { showToast(e?.message || 'No se pudo abrir Mis equipos.'); return; }
+  const android = Boolean(window.ViaAndroidApp?.openNativeQrScanner);
+  const desktop = Boolean(window.viaDesktop?.accountLinkApprove);
+  const devices = acc?.account?.devices || [];
+  // Same names happen (two keys of one Mac from older builds): date added + a short fingerprint tell them apart.
+  const list = devices.map((d) => {
+    const meta = [devicePlatformLabel(d.platform), d.addedAt ? `agregado ${deviceDateLabel(d.addedAt)}` : '', d.fingerprint ? String(d.fingerprint).split(' ').slice(0, 2).join(' ') : ''].filter(Boolean).join(' · ');
+    return `<div class="v2-setting-line"><div><strong>${esc(d.name || 'Equipo')}${d.self ? ' <span class="v2-pill" style="font-size:11px;margin-left:6px;">Este equipo</span>' : ''}</strong><small>${esc(meta)}</small></div>${st?.holdsKey && !d.self ? `<button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-dev-remove="${esc(d.id)}">Quitar</button>` : ''}</div>`;
+  }).join('');
+  const joinedBanner = st?.joined ? `<div class="v2-setting-line"><div><strong>Este equipo es parte de la cuenta @${esc(st.nick)}</strong><small>Si esa cuenta no es tuya, sacá este equipo ahora.</small></div><button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-link="leave">No es mía → salir</button></div>` : '';
+  const actions = !st?.holdsKey
+    ? `<p class="v2-dialog-sub">La llave de tu cuenta está en el equipo donde la creaste. Vinculá desde ahí, o usá tu llave de recuperación en el equipo nuevo.</p>`
+    : `${desktop ? '<button type="button" class="v2-btn v2-btn-accent" data-v2-link="phone">Vincular un celular</button>' : ''}
+       ${android ? '<button type="button" class="v2-btn v2-btn-accent" data-v2-link="computer">Vincular una computadora</button>' : ''}`;
+  const pasteRow = st?.holdsKey ? `<form data-v2-link="paste" style="display:flex;flex-direction:column;gap:6px;width:100%;margin-top:12px;">
+       <small class="v2-group-hint">¿Sin cámara? Pegá el código que muestra la computadora nueva:</small>
+       <div style="display:flex;gap:6px;width:100%;"><input class="v2-input" name="code" placeholder="via://account-join…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Código de la computadora" style="flex:1;min-width:0;"><button type="submit" class="v2-btn v2-btn-glass v2-btn-sm">Usar</button></div></form>` : '';
+  const dlg = groupDialog(`<div class="v2-dialog-head"><div><h2>Mis equipos</h2><p class="v2-dialog-sub">Los equipos de tu cuenta tienen tus chats y tus contactos.</p></div></div>
+    <div class="v2-dialog-body">${joinedBanner}<div style="display:flex;flex-direction:column;gap:8px;">${list || '<small class="v2-group-hint">Todavía no hay equipos publicados.</small>'}</div>
+      <div class="v2-new-ch-actions" style="margin-top:12px;">${actions}</div>${pasteRow}<div id="v2-link-stage"></div></div>`, 'Mis equipos');
+  dlg.addEventListener('close', () => { stopAccountLinkPoll(); if (desktop) void linkCall('account.link.cancel').catch(() => {}); }, { once: true });
+  dlg.querySelector('[data-v2-link="computer"]')?.addEventListener('click', () => { accountJoinArmedUntil = Date.now() + 120000; dlg.close(); openQrScannerModal(); });
+  dlg.querySelector('[data-v2-link="paste"]')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const code = String(e.currentTarget.code.value || '').trim();
+    if (!/^via:\/\/account-join/i.test(code)) { showToast('Ese no es el código de una computadora nueva.'); return; }
+    dlg.close();
+    void startApproveComputer(code);
+  });
+  dlg.querySelector('[data-v2-link="leave"]')?.addEventListener('click', () => { dlg.close(); void leaveJoinedAccount(st.nick); });
+  dlg.querySelectorAll('[data-v2-dev-remove]').forEach((b) => b.addEventListener('click', async () => {
+    if (!(await groupConfirm('¿Quitar este equipo?', 'Deja de recibir tus chats nuevos. Si lo querés de vuelta, lo vinculás otra vez.', 'Quitar'))) return;
+    try {
+      const id = b.dataset.v2DevRemove;
+      if (window.ViaAndroidApp?.removeAccountDevice) {
+        // Android: the fingerprint sheet always runs (and the authenticator, if set up) before the map changes.
+        let code = '';
+        if (appState.security?.totpEnabled) { code = await askTotpCode('Escribí el código del autenticador para quitar ese equipo.'); if (!code) return; }
+        const r = await androidNativeCall((rid) => window.ViaAndroidApp.removeAccountDevice(rid, id, code));
+        if (r?.error) throw new Error(r.error);
+      } else await linkCall('account.device.remove', { id });
+      showToast('Equipo quitado de tu cuenta.');
+    } catch (e) { showToast(e?.message || 'No se pudo quitar.'); }
+  }));
+  dlg.querySelector('[data-v2-link="phone"]')?.addEventListener('click', async (ev) => {
+    const stage = dlg.querySelector('#v2-link-stage');
+    try {
+      const o = await linkCall('account.link.offer');
+      ev.currentTarget.hidden = true;
+      const totp = Boolean(appState.security?.totpEnabled);
+      stage.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:10px;">
+        <img src="${esc(o.qr)}" alt="Código para tu celular" style="width:196px;height:196px;border-radius:14px;background:#fff;padding:8px;">
+        <small class="v2-group-hint" style="text-align:center;">En el celular nuevo: abrí Vía y tocá <strong>Escanear el QR de la computadora</strong>. Vence en 5 minutos y sirve una sola vez.</small>
+        <button type="button" class="v2-btn v2-btn-ghost v2-btn-sm" data-v2-link="copy">Copiar enlace (sin cámara)</button>
+        <div id="v2-link-reqs" style="width:100%;display:flex;flex-direction:column;gap:8px;"></div></div>`;
+      stage.querySelector('[data-v2-link="copy"]').addEventListener('click', async () => {
+        if (!(await groupConfirm('Copiar el enlace', 'No se lo pases a nadie: da acceso completo a tu cuenta.', 'Copiar'))) return;
+        try { await navigator.clipboard.writeText(o.url); showToast('Enlace copiado. Vence en 5 minutos.'); } catch { showToast('No se pudo copiar.'); }
+      });
+      const reqBox = stage.querySelector('#v2-link-reqs');
+      const seen = new Set();
+      stopAccountLinkPoll();
+      accountLinkTimer = setInterval(async () => {
+        try {
+          const r = await linkCall('account.link.requests');
+          if (!r?.offer) { stopAccountLinkPoll(); reqBox.innerHTML = '<small class="v2-group-hint">El código venció o ya se usó. Cerrá y abrí de nuevo para generar otro.</small>'; return; }
+          for (const q of r.requests) {
+            if (seen.has(q.id)) continue;
+            seen.add(q.id);
+            const row = document.createElement('form');
+            row.className = 'v2-setting-line';
+            row.innerHTML = `<div><strong>${esc(q.name)} quiere sumarse</strong><small>Escribí el código que muestra ese equipo. Huella ${esc(q.fingerprint)}</small></div>
+              <div style="display:flex;gap:6px;align-items:center;"><input class="v2-input" name="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="Código del otro equipo" style="width:110px;">
+              ${totp ? '<input class="v2-input" name="totp" inputmode="numeric" maxlength="6" placeholder="2FA" aria-label="Código del autenticador" style="width:80px;">' : ''}
+              <button type="submit" class="v2-btn v2-btn-accent v2-btn-sm">Aprobar</button></div>`;
+            row.addEventListener('submit', (e2) => {
+              e2.preventDefault();
+              const btn = row.querySelector('[type="submit"]');
+              void groupBusy(btn, 'Confirmando…', async () => {
+                try {
+                  await window.viaDesktop.accountLinkApprove({ id: q.id, pin: row.pin.value.replace(/\D/g, ''), totpCode: row.totp?.value || '' });
+                  stopAccountLinkPoll();
+                  showToast(`«${q.name}» se sumó a tu cuenta.`);
+                  dlg.close();
+                } catch (err) { showToast(String(err?.message || 'No se pudo aprobar.').replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+              });
+            });
+            reqBox.appendChild(row);
+          }
+        } catch {}
+      }, 1500);
+    } catch (e) { stage.innerHTML = `<p class="v2-dialog-sub">${esc(e?.message || 'No se pudo generar el código.')}</p>`; }
+  });
+}
+
 
 // Approval cards: Aprobar waits until the owner has seen the whole text (the reading box scrolled to its end, or
 // "Ver todo"); a text that fits needs nothing. Codes already read stay read for this session.
@@ -2577,46 +2845,47 @@ function getStickerPacks() {
 const videoBlobCache = new Map();
 const VIDEO_BLOB_CACHE_MAX = 3;
 const VIDEO_BLOB_MAX_BYTES = 8 * 1024 * 1024;
-function releaseVideoBlobCache() {
-  for (const entry of videoBlobCache.values()) {
-    if (entry?.blobUrl) {
-      try { URL.revokeObjectURL(entry.blobUrl); } catch {}
-    }
-  }
-  videoBlobCache.clear();
+function evictVideo(url) {
+  const entry = videoBlobCache.get(url);
+  if (!entry) return;
+  videoBlobCache.delete(url);
+  entry.controller.abort();
+  if (entry.blobUrl) URL.revokeObjectURL(entry.blobUrl);
 }
-function prefetchVideoUrl(url) {
+function releaseVideoBlobCache() {
+  for (const url of videoBlobCache.keys()) evictVideo(url);
+}
+async function prefetchVideoUrl(url) {
   if (!url || !appState.speculativePreload || videoBlobCache.has(url)) return;
-  videoBlobCache.set(url, { blobUrl: '', pending: true });
-  while (videoBlobCache.size > VIDEO_BLOB_CACHE_MAX) {
-    const firstKey = videoBlobCache.keys().next().value;
-    const old = videoBlobCache.get(firstKey);
-    if (old?.blobUrl) URL.revokeObjectURL(old.blobUrl);
-    videoBlobCache.delete(firstKey);
+  if (videoBlobCache.size >= VIDEO_BLOB_CACHE_MAX) evictVideo(videoBlobCache.keys().next().value);
+  const entry = { controller: new AbortController(), blobUrl: '' };
+  videoBlobCache.set(url, entry);
+  try {
+    const response = await fetch(url, { mode: 'cors', signal: entry.controller.signal });
+    if (!response.ok || !response.body || Number(response.headers.get('content-length')) > VIDEO_BLOB_MAX_BYTES) return;
+    const reader = response.body.getReader();
+    const chunks = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > VIDEO_BLOB_MAX_BYTES) { await reader.cancel(); return; }
+      chunks.push(value);
+    }
+    if (size && videoBlobCache.get(url) === entry) {
+      entry.blobUrl = URL.createObjectURL(new Blob(chunks, { type: response.headers.get('content-type') || '' }));
+    }
+  } catch { /* Speculative only. Direct playback remains available. */ }
+  finally {
+    if (!entry.blobUrl && videoBlobCache.get(url) === entry) evictVideo(url);
   }
-  fetch(url, { mode: 'cors' })
-    .then(r => {
-      if (!r.ok) return null;
-      const cl = Number(r.headers.get('content-length') || 0);
-      if (cl > VIDEO_BLOB_MAX_BYTES) return null;
-      return r.blob();
-    })
-    .then(blob => {
-      const entry = videoBlobCache.get(url);
-      if (!blob || blob.size > VIDEO_BLOB_MAX_BYTES) {
-        if (entry) videoBlobCache.delete(url);
-        return;
-      }
-      if (entry) { entry.blobUrl = URL.createObjectURL(blob); entry.pending = false; }
-    })
-    .catch(() => {
-      videoBlobCache.delete(url);
-    });
 }
 let hiddenCleanupTimer = null;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (typeof feedVideoPlayer?.stop === 'function') feedVideoPlayer.stop();
+    for (const [url, entry] of videoBlobCache) if (!entry.blobUrl) evictVideo(url);
     clearTimeout(hiddenCleanupTimer);
     hiddenCleanupTimer = setTimeout(() => {
       if (document.hidden) releaseVideoBlobCache();
@@ -2665,15 +2934,15 @@ function warmVisibleFeedVideos() {
     return;
   }
   if (!appState.speculativePreload || !document.hasFocus()) return;
-  let queued = 0;
-  for (let i = list.length - 1; i >= 0 && queued < 5; i--) {
+  // Count cache hits too. Otherwise a redraw evicts the newest videos for older ones.
+  const recent = new Set();
+  for (let i = list.length - 1; i >= 0 && recent.size < VIDEO_BLOB_CACHE_MAX; i--) {
     const m = list[i];
-    const url = m?.link?.videoUrl || m?.link?.slides?.find(s => s?.kind === 'video' && s.src)?.src || '';
-    if (url && !videoBlobCache.has(url)) {
-      prefetchVideoUrl(url);
-      queued++;
-    }
+    const url = m?.link?.videoUrl || m?.link?.slides?.find(s => s?.kind === 'video' && s.src)?.src;
+    if (url) recent.add(url);
   }
+  for (const url of videoBlobCache.keys()) if (!recent.has(url)) evictVideo(url);
+  for (const url of recent) void prefetchVideoUrl(url);
 }
 
 const MAX_RECENT_GIFS = 255;
@@ -3588,6 +3857,8 @@ function handleViaUri(rawUri) {
     handleScannedQrPayload(uri);
     return;
   }
+  // Linking codes are opened only from inside Vía (scanner or paste), never from an OS deep link (security review B3).
+  if (/^via:\/\/account-(?:link|join)/i.test(uri)) { showToast('Abrí Vía y escaneá el código desde la pantalla de bienvenida o Ajustes → Mis equipos.'); return; }
   if (/^via:\/\/(?:pair|link)/i.test(uri)) {
     if (window.ViaCoreApi?.callCoreAction) {
       showToast('Procesando invitación de Vía…');
@@ -5207,7 +5478,45 @@ function syncMobileChatChrome() {
 }
 window.addEventListener('resize', syncMobileChatChrome);
 
-function renderMessages({ preserveScroll = false } = {}) {
+// Filter the full history before paging. Overlap keeps the visible rows anchored.
+const HISTORY_LIMIT = 120;
+function historyPage(list, start, focusId) {
+  const last = Math.max(0, list.length - HISTORY_LIMIT);
+  const target = focusId ? list.findIndex(m => m.id === focusId) : -1;
+  const from = Math.max(0, Math.min(last, start ?? (target >= 0 ? target - HISTORY_LIMIT / 2 : last)));
+  return { from, last, items: list.slice(from, from + HISTORY_LIMIT) };
+}
+
+let chatSearchTimer;
+let historyMatches;
+function searchChat(query) {
+  clearTimeout(chatSearchTimer);
+  historyMatches = null;
+  const peer = appState.activePeerId;
+  const refresh = () => {
+    const input = document.querySelector('#v2-chat-search-input');
+    const focused = input && input === document.activeElement;
+    const pos = input?.selectionStart;
+    renderMessages({ preserveScroll: true });
+    if (focused) {
+      const el = document.querySelector('#v2-chat-search-input');
+      el?.focus();
+      el?.setSelectionRange(pos, pos);
+    }
+  };
+  chatSearchTimer = setTimeout(async () => {
+    if (query.trim() && peer && !window.viaAndroidCore && window.ViaCoreApi?.getOwnerToken?.()) {
+      try {
+        const result = await window.ViaCoreApi.callCoreAction('history.search', { peer, query }, { noRetry: true });
+        if (appState.activePeerId !== peer || appState.chatSearchQuery !== query) return;
+        historyMatches = { peer, query, ids: new Set(result.ids) };
+      } catch { /* Older clients retain substring search. */ }
+    }
+    if (appState.tab === 'messages' && appState.activePeerId === peer && appState.chatSearchQuery === query) refresh();
+  }, query ? 140 : 0);
+}
+
+function renderMessages({ preserveScroll = false, historyStart, focusId } = {}) {
   cachedChatShell = null;
   cachedChatPeerId = '';
   cachedChatMsgSig = '';
@@ -5217,7 +5526,9 @@ function renderMessages({ preserveScroll = false } = {}) {
   const activePeer = appState.activePeerId
     ? appState.peers.find(p => p.id === appState.activePeerId)
     : (window.innerWidth > 820 ? appState.peers[0] : null);
-  if (prevStream && activePeer) captureFeedScrollAnchor(activePeer.id);
+  const samePeer = activePeer && prevStream?.dataset.peer === activePeer.id;
+  const draft = samePeer && (historyStart != null || focusId || preserveScroll) && document.querySelector('#v2-compose-input');
+  if (samePeer) captureFeedScrollAnchor(activePeer.id);
   const savedAnchor = activePeer ? feedScrollAnchorByPeer.get(activePeer.id) : null;
   const shouldRestoreAnchor = Boolean(savedAnchor && !savedAnchor.atBottom && savedAnchor.msgId && (preserveScroll || !prevStream));
   syncMobileChatChrome();
@@ -5236,9 +5547,12 @@ function renderMessages({ preserveScroll = false } = {}) {
       || !roomEntries.slice(i + 1).some(x => x.persona?.id === m.persona?.id));
   }
   const baseEntries = inPinnedFeed ? pinnedList : roomEntries;
-  const entries = appState.chatSearchQuery.trim()
-    ? baseEntries.filter(m => `${m.text || ''} ${m.link?.title || ''} ${m.link?.desc || ''} ${m.file?.name || ''}`.toLowerCase().includes(appState.chatSearchQuery.trim().toLowerCase()))
+  const filteredEntries = appState.chatSearchQuery.trim()
+    ? baseEntries.filter(m => (historyMatches?.peer === activePeer?.id && historyMatches?.query === appState.chatSearchQuery && historyMatches.ids.has(m.id))
+      || `${m.text || ''} ${m.link?.title || ''} ${m.link?.desc || ''} ${m.file?.name || ''}`.toLowerCase().includes(appState.chatSearchQuery.trim().toLowerCase()))
     : baseEntries;
+  const page = historyPage(filteredEntries, historyStart, focusId || (shouldRestoreAnchor && savedAnchor.msgId));
+  const entries = page.items;
 
   const prevContactScroll = document.querySelector('#v2-contact-list')?.scrollTop ?? 0;
   const roomPersona = activeRooms?.kind === 'assistant'
@@ -5361,7 +5675,8 @@ function renderMessages({ preserveScroll = false } = {}) {
               </div>`;
           })() : ''}
 
-          <div class="v2-stream" id="v2-stream">
+          <div class="v2-stream" id="v2-stream" data-peer="${esc(activePeer.id)}" data-newer="${page.from < page.last}">
+            ${page.from ? '<button type="button" class="v2-btn v2-btn-glass" data-history-edge="older">Cargar anteriores</button>' : ''}
             ${!inPinnedFeed && entries.length ? '<span class="v2-date-sep">Hoy</span>' : ''}
             ${!inPinnedFeed && !entries.length && !appState.chatSearchQuery && activeRooms?.kind === 'assistant' ? `
               <div class="v2-thread-zero v2-agent-zero">
@@ -5640,6 +5955,10 @@ function renderMessages({ preserveScroll = false } = {}) {
               </div>`;
             }).join('');
             })()}
+            ${page.from < page.last ? `<div class="v2-history-actions">
+              <button type="button" class="v2-btn v2-btn-glass" data-history-edge="newer">Cargar siguientes</button>
+              <button type="button" class="v2-btn v2-btn-glass" data-history-edge="latest">Ir al final</button>
+            </div>` : ''}
             ${(() => {
               const th = activePeer?.isAgent ? agentThinkingByPeer.get(activePeer.id) : null;
               if (!th) return '';
@@ -5747,7 +6066,23 @@ function renderMessages({ preserveScroll = false } = {}) {
   syncPickerTriggerBtn();
   const stream = document.querySelector('#v2-stream');
   if (stream) {
-    const targetAnchor = shouldRestoreAnchor ? savedAnchor : { atBottom: true, msgId: '', offsetFromTop: 0 };
+    const input = document.querySelector('#v2-compose-input');
+    if (draft && input && !input.value) {
+      input.value = draft.value;
+      input.setSelectionRange(draft.selectionStart, draft.selectionEnd);
+      autoGrowCompose(input);
+    }
+    stream.addEventListener('click', event => {
+      const edge = event.target.closest('[data-history-edge]')?.dataset.historyEdge;
+      if (!edge) return;
+      stream.dataset.v2UserScrolled = '1';
+      renderMessages({
+        preserveScroll: edge !== 'latest',
+        historyStart: edge === 'latest' ? page.last : page.from + (edge === 'older' ? -60 : 60)
+      });
+    });
+    const targetAnchor = focusId ? { msgId: focusId, offsetFromTop: stream.clientHeight / 3 } : shouldRestoreAnchor ? savedAnchor : { atBottom: true, msgId: '', offsetFromTop: 0 };
+    if (targetAnchor.msgId) stream.dataset.v2UserScrolled = '1';
     const applyAnchor = () => restoreFeedScrollAnchor(stream, targetAnchor);
     positionStreamSilently(stream, applyAnchor);
     let pinned = true;
@@ -6437,8 +6772,8 @@ function batteryLine() {
 function openRecoveryDialog() {
   const dlg = groupDialog(`<div class="v2-dialog-head"><div><h2>Frase de recuperación</h2><p class="v2-dialog-sub">Con tu @apodo, esta frase y un código del autenticador recuperás tu cuenta en otro equipo. Nadie puede recuperarla por vos: anotala en un lugar seguro.</p></div></div>
     <div class="v2-dialog-body"><form class="v2-recovery-form">
-      <label class="v2-new-ch-field"><span>Tu frase (al menos 8 caracteres)</span><input id="v2-rec-1" type="password" autocomplete="new-password" minlength="8" placeholder="Ej.: mate en la rambla con la abuela" required></label>
-      <label class="v2-new-ch-field"><span>Repetila</span><input id="v2-rec-2" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label class="v2-new-ch-field"><span>Tu frase (al menos 12 caracteres o 3 palabras)</span><input id="v2-rec-1" type="password" autocomplete="new-password" placeholder="Ej.: mate en la rambla con la abuela" required></label>
+      <label class="v2-new-ch-field"><span>Repetila</span><input id="v2-rec-2" type="password" autocomplete="new-password" required></label>
       <p class="v2-group-hint" id="v2-rec-err" role="alert"></p>
       <div class="v2-new-ch-actions"><button type="button" class="v2-btn v2-btn-glass" data-v2-rec="cancel">Cancelar</button><button type="submit" class="v2-btn v2-btn-accent">Guardar frase</button></div>
     </form></div>`, 'Frase de recuperación');
@@ -6447,7 +6782,8 @@ function openRecoveryDialog() {
   form.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const a = dlg.querySelector('#v2-rec-1').value.trim(), b = dlg.querySelector('#v2-rec-2').value.trim();
-    if (a.length < 8) { err.textContent = 'La frase tiene que tener al menos 8 caracteres.'; return; }
+    const normalized = a.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (normalized.length < 12 && normalized.split(' ').filter(Boolean).length < 3) { err.textContent = 'La frase tiene que tener al menos 12 caracteres o 3 palabras.'; return; }
     if (a !== b) { err.textContent = 'Las dos frases no coinciden.'; return; }
     const btn = form.querySelector('[type="submit"]');
     void groupBusy(btn, 'Guardando…', async () => {
@@ -6493,7 +6829,7 @@ function relayEnvLine() {
 
 // The app version the settings show. It must equal package.json's version (test/app-version.test.js checks it): the
 // Android and web cores do not report one.
-const VIA_APP_VERSION = '0.15.3';
+const VIA_APP_VERSION = '0.15.6';
 // Shown wherever the screen names the version, until 1.0.0 (the first stable release).
 const VIA_APP_CHANNEL = 'Beta';
 
@@ -6551,7 +6887,9 @@ function renderSettings() {
           <div class="v2-setting-line"><div><strong>Llamadas de voz y video solo de contactos</strong><small>${appState.callsFromTrustedOnly === true ? 'Activado · Sólo te suenan las llamadas de tus contactos; las demás llegan como solicitud, sin sonar.' : 'Desactivado · Cualquier persona que sepa tu @apodo puede llamarte.'}</small></div>${tog(appState.callsFromTrustedOnly === true, 'toggle-calls-trusted-only')}</div>
           <div class="v2-setting-line"><div><strong>Labs (beta)</strong><small>${appState.labs === true ? 'Activado · Muestra funciones sin terminar, como los hooks y reacciones programables de los grupos.' : 'Desactivado · Las funciones sin terminar quedan ocultas.'}</small></div>${tog(appState.labs === true, 'toggle-labs')}</div>
           ${batteryLine()}
-          <div class="v2-setting-line"><div><strong>Pasaporte QR</strong><small>Mostrá tu código para vincular dispositivos.</small></div><button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-action="open-invite">Ver QR</button></div>
+          ${appState.accountLink?.joined ? `<div class="v2-setting-line"><div><strong>Este equipo es parte de la cuenta @${esc(appState.accountLink.nick)}</strong><small>Se sumó escaneando un código. Si esa cuenta no es tuya, sacalo.</small></div><button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-action="account-leave">No es mía → salir</button></div>` : ''}
+          ${hasLocalCore() ? `<div class="v2-setting-line"><div><strong>Mis equipos</strong><small>Sumá tu celular o tu computadora a esta misma cuenta, o quitá uno.</small></div><button type="button" class="v2-btn v2-btn-accent v2-btn-sm" data-v2-action="my-devices">Abrir</button></div>` : ''}
+          <div class="v2-setting-line"><div><strong>Pasaporte QR</strong><small>Mostrá tu código para que otra persona te agregue.</small></div><button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-action="open-invite">Ver QR</button></div>
           <div class="v2-setting-line"><div><strong>Sesión y cuenta</strong><small>Cambiá de @nick o cerrá sesión en este equipo.</small></div><button type="button" class="v2-btn v2-btn-glass v2-btn-sm" data-v2-action="switch-account">Cambiar</button></div>
           <div class="v2-setting-line"><div><strong>Enlace de invitación</strong><small>Tu enlace y tu @nick se resuelven en el directorio del relay de Vía; lo que se escriben va cifrado de extremo a extremo.</small></div><button type="button" class="v2-btn v2-btn-accent v2-btn-sm" data-v2-action="open-invite">Compartir</button></div>
         </article>`,
@@ -6680,6 +7018,15 @@ function renderSettings() {
             <input type="search" id="v2-settings-search" placeholder="Filtrar ajustes…" value="${esc(appState.settingsQuery)}">
           </label>
           <div class="v2-settings-nav-list">
+            ${hasLocalCore() ? `
+              <button type="button" class="v2-settings-nav-btn" data-v2-action="my-devices">
+                <span class="v2-settings-nav-ico" aria-hidden="true">${sIco('<rect x="2" y="4" width="14" height="10" rx="1.5"/><path d="M6 18h6"/><rect x="17" y="8" width="5" height="12" rx="1"/>')}</span>
+                <span class="v2-settings-nav-text">
+                  <strong>Mis equipos</strong>
+                  <small>${appState.accountLink?.joined ? `Este equipo es parte de @${esc(appState.accountLink.nick || '')}` : 'Sumá tu celular o tu computadora a tu cuenta'}</small>
+                </span>
+                <span class="v2-settings-nav-chev" aria-hidden="true">${ICONS.chevRight}</span>
+              </button>` : ''}
             ${sections.map(s => `
               <button type="button" class="v2-settings-nav-btn ${!q && appState.settingsSection === s.id ? 'is-active' : ''}" data-v2-settings-sec="${s.id}">
                 <span class="v2-settings-nav-ico" aria-hidden="true">${s.ico}</span>
@@ -8055,6 +8402,7 @@ function openOnboardingModal() {
   const titleEl = document.getElementById('v2-ob-title');
   if (!dlg || !body) return;
   const isLocalNative = hasLocalCore();
+  const obIsPhone = Boolean(window.ViaAndroidApp?.openNativeQrScanner);
   const qs = new URLSearchParams(location.search || '');
   const inviterRaw = String(qs.get('invite') || qs.get('add') || '').trim().replace(/^@+/, '').replace(/[^a-z0-9._-]/gi, '').slice(0, 24);
   if (titleEl) titleEl.textContent = inviterRaw ? `@${inviterRaw} te invitó a Vía` : 'Bienvenido a Vía';
@@ -8068,8 +8416,8 @@ function openOnboardingModal() {
     <div style="display:flex;flex-direction:column;gap:14px;">
       <div style="padding:16px;border-radius:16px;background:var(--v2-surface-raised);border:1px solid var(--v2-line);display:flex;flex-direction:column;gap:12px;">
         <div>
-          <strong style="font-size:14.5px;color:var(--v2-ink);display:block;">Empezar ahora</strong>
-          <small style="font-size:12.5px;color:var(--v2-ink-muted);">Elegí cómo te van a encontrar. Tu cuenta se crea en este equipo, sin teléfono ni correo, y tu @apodo queda reservado para vos. Para poder recuperarla en otro equipo, protegela después en Seguridad.</small>
+          <strong style="font-size:14.5px;color:var(--v2-ink);display:block;">${isLocalNative ? 'Crear una cuenta nueva' : 'Empezar ahora'}</strong>
+          <small style="font-size:12.5px;color:var(--v2-ink-muted);">Elegí cómo te van a encontrar. Tu cuenta se crea en este equipo, sin teléfono ni correo, y tu @apodo queda reservado para vos. ${isLocalNative ? 'Para poder recuperarla en otro equipo, protegela después en Seguridad.' : 'Este navegador puede tener la única llave de tu cuenta. Si borrás sus datos, podés perder tu @apodo para siempre.'}</small>
         </div>
         <form id="v2-ob-form" style="display:flex;flex-direction:column;gap:8px;">
           <div style="display:flex;align-items:center;gap:8px;">
@@ -8082,13 +8430,15 @@ function openOnboardingModal() {
         </form>
       </div>
 
-      <div style="padding:16px;border-radius:16px;background:var(--v2-surface-raised);border:1px solid var(--v2-line);display:flex;flex-direction:column;gap:10px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+      <div style="padding:16px;border-radius:16px;background:var(--v2-surface-raised);border:1px solid var(--v2-line);display:flex;flex-direction:column;gap:10px;${isLocalNative ? 'order:-1;' : ''}">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;${isLocalNative ? 'flex-wrap:wrap;' : ''}">
           <div>
             <strong style="font-size:14px;color:var(--v2-ink);display:block;">Ya uso Vía en otro equipo</strong>
-            <small style="font-size:12.5px;color:var(--v2-ink-muted);">${isLocalNative ? 'Mostrá tu QR para escanearlo desde el otro equipo, o pegá acá el enlace que te dio.' : 'Escaneá este QR desde Vía en tu celular o computadora.'}</small>
+            <small style="font-size:12.5px;color:var(--v2-ink-muted);">${!isLocalNative ? 'Escaneá este QR desde Vía en tu celular o computadora.'
+              : obIsPhone ? 'En tu computadora abrí Ajustes → Mis equipos → Vincular un celular, y escaneá el código que aparece.'
+              : 'Mostrá un código y escanealo con tu celular: Ajustes → Mis equipos → Vincular una computadora.'}</small>
           </div>
-          <button type="button" class="v2-btn v2-btn-glass v2-btn-sm" id="v2-ob-qr-btn">${isLocalNative ? 'Mostrar mi QR' : 'Ver QR'}</button>
+          <button type="button" class="v2-btn ${isLocalNative ? 'v2-btn-accent' : 'v2-btn-glass v2-btn-sm'}" id="v2-ob-qr-btn">${!isLocalNative ? 'Ver QR' : obIsPhone ? 'Escanear el QR de la computadora' : 'Mostrar el código para mi celular'}</button>
         </div>
         ${isLocalNative ? `<form id="v2-ob-link-form" style="display:flex;gap:8px;">
           <input type="text" id="v2-ob-link" class="v2-input" placeholder="via://… o @apodo" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Enlace del otro equipo" style="flex:1;min-width:0;">
@@ -8118,7 +8468,7 @@ function openOnboardingModal() {
       ` : ''}
     </div>`;
 
-  dlg.addEventListener('close', stopOnboardingQrPoll, { once: true });
+  dlg.addEventListener('close', () => { stopOnboardingQrPoll(); stopAccountLinkPoll(); }, { once: true });
 
   const nickIn = body.querySelector('#v2-ob-nick');
   const nameIn = body.querySelector('#v2-ob-name');
@@ -8170,6 +8520,7 @@ function openOnboardingModal() {
     ev.preventDefault();
     const raw = String(body.querySelector('#v2-ob-link')?.value || '').trim();
     if (!raw) { body.querySelector('#v2-ob-link')?.focus(); return; }
+    if (/^via:\/\/account-link/i.test(raw)) { void startAccountJoin(raw); return; }
     try { localStorage.setItem('via_v2_onboarded', '1'); } catch {}
     closeDialog('v2-onboarding-dialog');
     if (/^via:\/\//i.test(raw)) handleViaUri(raw);
@@ -8239,9 +8590,10 @@ function openOnboardingModal() {
     const btn = body.querySelector('#v2-ob-qr-btn');
     if (!stage) return;
     if (isLocalNative) {
-      try { localStorage.setItem('via_v2_onboarded', '1'); } catch {}
-      closeDialog('v2-onboarding-dialog');
-      openInviteModal();
+      // Same account on a new device (core/account-link.js). The phone camera always scans the computer screen.
+      if (obIsPhone) { openQrScannerModal(); return; }
+      if (btn) btn.hidden = true;
+      void startComputerJoinStage(stage);
       return;
     }
     if (btn) btn.disabled = true;
@@ -8432,7 +8784,7 @@ function openAccountSwitchModal() {
 
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:6px;border-top:1px solid var(--v2-line);">
         <small style="font-size:12px;color:var(--v2-ink-muted);">${isLocalNative ? 'Borra la sesión web/caché local para re-vincular.' : 'Borra esta cuenta de este navegador. Tus otros equipos no cambian.'}</small>
-        <button type="button" class="v2-btn v2-btn-glass v2-btn-sm" id="v2-acc-logout-btn" style="color:var(--v2-danger,#f87171);border-color:color-mix(in oklab,var(--v2-danger,#f87171) 35%,transparent);">${isLocalNative ? 'Desconectar' : 'Cerrar sesión'}</button>
+        <button type="button" class="v2-btn v2-btn-glass v2-btn-sm" id="v2-acc-logout-btn" style="color:var(--v2-danger,#f87171);border-color:color-mix(in oklab,var(--v2-danger,#f87171) 35%,transparent);">${window.viaDesktop?.logout ? 'Cerrar sesión y salir' : isLocalNative ? 'Desconectar' : window.viaBrowserCore?.active ? 'Olvidar este navegador' : 'Cerrar sesión'}</button>
       </div>
     </div>`;
 
@@ -8527,11 +8879,38 @@ function openAccountSwitchModal() {
 
   body.querySelector('#v2-acc-logout-btn')?.addEventListener('click', async () => {
     stopAccountSwitchPoll();
+    if (window.viaDesktop?.logout) {
+      try {
+        const status = await window.viaDesktop.systemAuthStatus();
+        if (!status.available || !status.enabled) {
+          if (!status.label) { showToast('El cierre de sesión requiere autenticación del sistema compatible.'); return; }
+          if (window.confirm(`Para volver a entrar necesitás activar ${status.label}. ¿Abrir Seguridad?`)) {
+            closeDialog('v2-account-switch-dialog');
+            openSecurityModal();
+          }
+          return;
+        }
+        if (window.confirm(`¿Cerrar sesión y salir? Se cortarán las transferencias y la conexión de este equipo. Tus datos se conservan. Para volver a entrar necesitás ${status.label}.`)) {
+          await window.viaDesktop.logout();
+        }
+      } catch { showToast('No se pudo cerrar la sesión. Revisá la autenticación y el almacenamiento.'); }
+      return;
+    }
     // In the browser the account lives here (IndexedDB): signing out has to forget it, or a reload signs back in.
     if (!isLocalNative && window.viaBrowserCore?.active) {
-      if (!window.confirm(`¿Cerrar sesión de @${curHandle} en este navegador?\n\nSe borran de este navegador tus chats, contactos y la llave de este equipo. Tus otros equipos no cambian. Después podés entrar con otro @nick, recuperar tu cuenta o vincularlo de nuevo con el QR.`)) return;
-      await window.viaBrowserCore.signOut();
-      location.replace('/v2/');
+      if (!window.confirm('¿Olvidar este navegador? Se borrarán todos los chats, contactos y llaves locales de todas las cuentas de Vía.')) return;
+      const button = body.querySelector('#v2-acc-logout-btn');
+      button.disabled = true;
+      try {
+        const done = await window.viaBrowserCore.signOut(
+          nick => window.prompt(`Podés perder el acceso a @${nick} para siempre. Para borrar su llave escribí @${nick}.`) === '@' + nick,
+          () => { button.textContent = 'Cerrá las otras pestañas de Vía para terminar'; }
+        );
+        if (done) location.replace('/v2/');
+      } catch (error) {
+        button.textContent = 'Reintentar borrado';
+        showToast(error.message || 'No se completó el borrado.');
+      } finally { button.disabled = false; }
       return;
     }
     window.ViaCoreApi?.setOwnerToken?.('');
@@ -8589,6 +8968,13 @@ async function handleScannedQrPayload(raw) {
   stopQrScanner();
   closeDialog('v2-qr-scanner-dialog');
   closeDialog('v2-invite-dialog');
+  if (/^via:\/\/account-link/i.test(val)) { void startAccountJoin(val); return; }
+  if (/^via:\/\/account-join/i.test(val)) {
+    if (Date.now() > accountJoinArmedUntil) { showToast('Para sumar una computadora: Ajustes → Mis equipos → Vincular una computadora, y escaneá desde ahí.'); return; }
+    accountJoinArmedUntil = 0;
+    void startApproveComputer(val);
+    return;
+  }
   if (/^via:\/\/web-login/i.test(val)) {
     if (window.ViaCoreApi?.callCoreAction) {
       showToast('Autorizando sesión en Vía Web…');
@@ -8652,6 +9038,8 @@ async function handleScannedQrPayload(raw) {
     }
     return;
   }
+  // A via:// code this build does not know comes from a newer Vía (should-fix 9).
+  if (/^via:\/\//i.test(val)) { showToast('Ese código es de una versión más nueva de Vía: actualizá Vía en este equipo y volvé a escanear.'); return; }
   showToast('Código QR no reconocido como enlace de Vía');
 }
 
@@ -10523,6 +10911,9 @@ function closeReaderToFeedFocus() {
     const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(curItem.id) : curItem.id;
     targetRow = document.querySelector(`.v2-msg-row[data-v2-msg-id="${safeId}"]`);
     const stream = document.querySelector('#v2-stream');
+    if (!targetRow && stream && appState.messages[stream.dataset.peer]?.some(m => m.id === curItem.id)) {
+      renderMessages({ focusId: curItem.id });
+    }
     if (targetRow && stream) {
       const rr = targetRow.getBoundingClientRect();
       const sr = stream.getBoundingClientRect();
@@ -13601,6 +13992,14 @@ async function tryLoadLiveState() {
         connectSignalWs(true);
       }
       if (applied && appState.user?.handle) void runPendingInviteAdd();
+      if (applied && hasLocalCore() && Date.now() - (appState.accountLinkAt || 0) > 15000) {
+        appState.accountLinkAt = Date.now();
+        void window.ViaCoreApi.callCoreAction('account.link.status', {}).then((st) => {
+          const was = Boolean(appState.accountLink?.joined);
+          appState.accountLink = st || null;
+          if (appState.tab === 'settings' && was !== Boolean(st?.joined)) renderSettings();
+        }).catch(() => {});
+      }
       return applied;
     } catch {
       return false;
@@ -13743,20 +14142,29 @@ const hydrateQueuedIds = new Set();
 let hydrateActiveWorkers = 0;
 let feedHydrateObserver = null;
 
+function needsFeedPreview(link) {
+  if (!link?.url || link.image || link.slides?.length) return false;
+  return !link._hydrated || /^https?:\/\/(?:(?:www|mobile|m)\.)?(?:x|twitter)\.com\//i.test(link.url);
+}
+
 function pumpHydrateQueue() {
   while (hydrateActiveWorkers < 3 && hydrateQueue.length > 0) {
     const m = hydrateQueue.shift();
     if (!m?.id) continue;
     hydrateQueuedIds.delete(m.id);
-    if (!m?.link?.url || m.link.image || m.link.slides?.length || m.link._hydrated || hydratingLinkIds.has(m.id)) continue;
+    if (!needsFeedPreview(m?.link) || hydratingLinkIds.has(m.id)) continue;
     if ((hydrateRetryAt.get(m.id) || 0) > Date.now()) continue;
     hydratingLinkIds.add(m.id);
     hydrateActiveWorkers++;
     (async () => {
       try {
-        const meta = await requestLinkPreview(m.link.url, false, true);
+        const meta = await requestLinkPreview(m.link.url, false, false);
         const rich = meta && !meta.deferred && (meta.image || meta.slides?.length || (window.ViaCoreApi?.isRichPreviewPayload ? window.ViaCoreApi.isRichPreviewPayload(meta) : Boolean(meta.videoUrl || meta.title)));
         if (meta && rich) {
+          if (!meta.image && !meta.slides?.length && m.link.desc) {
+            hydrateRetryAt.set(m.id, Date.now() + 300000);
+            return;
+          }
           const prevImg = m.link.image || '';
           m.link = normalizePreviewMeta(m.link.url, meta);
           if (!m.link.image && prevImg) m.link.image = prevImg;
@@ -13779,7 +14187,7 @@ function pumpHydrateQueue() {
 }
 
 function enqueueHydrateMessage(m, priority = false) {
-  if (!m?.id || !m?.link?.url || m.link.image || m.link.slides?.length || m.link._hydrated) return;
+  if (!m?.id || !needsFeedPreview(m.link)) return;
   if (hydratingLinkIds.has(m.id) || hydrateQueuedIds.has(m.id)) return;
   if ((hydrateRetryAt.get(m.id) || 0) > Date.now()) return;
   hydrateQueuedIds.add(m.id);
@@ -13790,6 +14198,10 @@ function enqueueHydrateMessage(m, priority = false) {
 
 function hydrateMissingMessagePreviews(entries) {
   if (!Array.isArray(entries)) return;
+  // Rebuild pending work for the current page, leaving active requests alone.
+  hydrateQueue.length = 0;
+  hydrateQueuedIds.clear();
+  for (const [id, until] of hydrateRetryAt) if (until <= Date.now()) hydrateRetryAt.delete(id);
   let restoredAny = false;
   const byId = new Map();
   for (const m of entries) {
@@ -13811,8 +14223,8 @@ function hydrateMissingMessagePreviews(entries) {
   if (restoredAny) {
     queueMicrotask(() => { if (appState.tab === 'messages') renderMessages({ preserveScroll: true }); });
   }
-  // 1. Immediately hydrate the newest 12 missing link messages (newest-first)
-  for (const m of [...entries.slice(-12)].reverse()) {
+  // 1. Immediately hydrate the newest 6 missing link messages (newest-first)
+  for (const m of [...entries.slice(-6)].reverse()) {
     enqueueHydrateMessage(m, false);
   }
   // 2. Preventively hydrate any older link message as it nears or enters the scroll viewport (420px lookahead)
@@ -13830,7 +14242,7 @@ function hydrateMissingMessagePreviews(entries) {
     }, { root: stream, rootMargin: '420px 0px' });
     for (const row of stream.querySelectorAll('.v2-msg-row[data-v2-msg-id]')) {
       const m = byId.get(row.dataset.v2MsgId);
-      if (m && !m.link.image && !m.link.slides?.length && !m.link._hydrated) {
+      if (needsFeedPreview(m?.link)) {
         feedHydrateObserver.observe(row);
       }
     }
@@ -15868,10 +16280,8 @@ document.addEventListener('click', ev => {
     const targetId = jumpPin.dataset.v2JumpPin;
     closeContextMenu();
     closeDialog('v2-chat-options-dialog');
-    if (appState.pinnedFeedOpen) {
-      appState.pinnedFeedOpen = false;
-      renderMessages();
-    }
+    appState.pinnedFeedOpen = false;
+    renderMessages({ focusId: targetId });
     requestAnimationFrame(() => {
       const el = document.querySelector(`[data-v2-msg-id="${CSS.escape(targetId)}"]`);
       if (el) {
@@ -15888,7 +16298,7 @@ document.addEventListener('click', ev => {
   if (pinItem && appState.pinnedFeedOpen && !t.closest('button, a, video, .v2-single-card')) {
     const targetId = pinItem.dataset.v2PinItem;
     appState.pinnedFeedOpen = false;
-    renderMessages();
+    renderMessages({ focusId: targetId });
     requestAnimationFrame(() => {
       const el = document.querySelector(`[data-v2-msg-id="${CSS.escape(targetId)}"]`);
       if (el) {
@@ -17005,6 +17415,25 @@ document.addEventListener('click', ev => {
     return;
   }
 
+  const chanToggle = t.closest('[data-v2-agent-channel]');
+  if (chanToggle && window.ViaCoreApi) {
+    const [id, channelId] = String(chanToggle.dataset.v2AgentChannel || '').split('::');
+    const adding = chanToggle.checked === true;
+    // Adding widens what the agent reads and writes: only the desktop's native confirmation can do it.
+    const run = adding
+      ? (window.viaDesktop?.agentChannelAdd ? window.viaDesktop.agentChannelAdd({ id, channelId }) : Promise.reject(new Error('Para sumar un canal usá Vía en la computadora donde corre el agente.')))
+      : window.ViaCoreApi.callCoreAction('agent.channel.remove', { id, channelId });
+    run.then(async () => {
+      await tryLoadLiveState();
+      renderSettings();
+      showToast(adding ? 'Listo: el agente ya puede usar ese canal' : 'Canal quitado del agente');
+    }).catch(async err => {
+      chanToggle.checked = !adding;
+      showToast(err?.message || 'No se pudo cambiar el canal');
+    });
+    return;
+  }
+
   const revokeBtn = t.closest('[data-v2-agent-revoke]');
   if (revokeBtn && window.ViaCoreApi) {
     window.ViaCoreApi.callCoreAction('agent.revoke', { id: revokeBtn.dataset.v2AgentRevoke }).then(async () => {
@@ -17091,7 +17520,9 @@ document.addEventListener('click', ev => {
     cancelOutgoingInvite(cInvCancel.dataset.v2CinvCancel);
     return;
   }
-  if (act === 'open-invite') openInviteModal();
+  if (act === 'my-devices') void openMyDevicesDialog();
+  else if (act === 'account-leave') void leaveJoinedAccount(appState.accountLink?.nick || '');
+  else if (act === 'open-invite') openInviteModal();
   else if (act === 'setup-2fa') {
     const mode = appState.security?.totpEnabled ? 'unlock' : 'setup';
     void openSecondFactorModal({ mode });
@@ -18336,9 +18767,7 @@ document.addEventListener('input', ev => {
     if (listEl) listEl.innerHTML = renderContactListHtml(activePeer);
   } else if (ev.target.id === 'v2-chat-search-input') {
     appState.chatSearchQuery = ev.target.value;
-    renderMessages();
-    const el = document.querySelector('#v2-chat-search-input');
-    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    searchChat(appState.chatSearchQuery);
   } else if (ev.target.id === 'v2-settings-search') {
     appState.settingsQuery = ev.target.value;
     renderSettings();

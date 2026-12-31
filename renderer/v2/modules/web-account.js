@@ -80,20 +80,48 @@
     return claimWithBrowser({ nick: n, accountKey, account: rec.account, current: rec.signed });
   }
 
-  // A brand new account created in the browser: the account key is kept in this browser (IndexedDB).
-  async function create({ nick, person }) {
-    const n = cleanNick(nick);
-    const pair = await subtle().generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
-    const account = b64(await subtle().exportKey('spki', pair.publicKey));
-    const res = await claimWithBrowser({ nick: n, accountKey: pair.privateKey, account, current: null, person });
-    await new Promise((resolve) => {
+  // Serialize registration and deletion across tabs where Web Locks are available.
+  function exclusive(fn) {
+    return window.navigator?.locks ? window.navigator.locks.request('via-account-storage', fn) : fn();
+  }
+  function keyStore(mode, operation) {
+    return new Promise((resolve, reject) => {
+      const fail = () => reject(new Error('No se pudo verificar la llave en este navegador. Revisá el almacenamiento y reintentá.'));
       const open = indexedDB.open('via-web-key', 1);
       open.onupgradeneeded = () => open.result.createObjectStore('keys');
-      open.onsuccess = () => { const tx = open.result.transaction('keys', 'readwrite'); tx.objectStore('keys').put(pair, `account:${n}`); tx.oncomplete = () => { open.result.close(); resolve(); }; tx.onerror = () => resolve(); };
-      open.onerror = () => resolve();
+      open.onerror = fail;
+      open.onsuccess = () => {
+        const db = open.result;
+        db.onversionchange = () => db.close();
+        try {
+          const tx = db.transaction('keys', mode);
+          tx.onerror = tx.onabort = () => { db.close(); fail(); };
+          const req = operation(tx.objectStore('keys'));
+          tx.oncomplete = () => { db.close(); resolve(req.result); };
+        } catch { db.close(); fail(); }
+      };
     });
-    return res;
+  }
+  async function accounts() {
+    const keys = await keyStore('readonly', store => store.getAllKeys());
+    return keys.filter(k => typeof k === 'string' && k.startsWith('account:')).map(k => k.slice(8));
+  }
+  function create({ nick, person }) {
+    return exclusive(async () => {
+      if (window.viaBrowserCore?.disconnecting) throw new Error('El navegador se está desconectando.');
+      const n = cleanNick(nick), slot = 'account:' + n;
+      const read = () => keyStore('readonly', store => store.get(slot));
+      let pair = await read();
+      if (!pair) {
+        const fresh = await subtle().generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+        await keyStore('readwrite', store => store.add(fresh, slot));
+        pair = await read();
+      }
+      if (!pair?.privateKey || !pair.publicKey) throw new Error('No se pudo recuperar la llave guardada.');
+      const account = b64(await subtle().exportKey('spki', pair.publicKey));
+      return claimWithBrowser({ nick: n, accountKey: pair.privateKey, account, current: null, person });
+    });
   }
 
-  window.ViaWebAccount = { recover, create, supported: () => Boolean(crypto?.subtle && window.ViaWebKey) };
+  window.ViaWebAccount = { recover, create, accounts, exclusive, supported: () => Boolean(crypto?.subtle && window.ViaWebKey) };
 })();

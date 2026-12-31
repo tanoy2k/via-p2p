@@ -246,7 +246,13 @@ export async function executeOwnerAction(core, action, p, auth) {
     case 'chat.clear':
     case 'channel.clear': return core.chat.clearFeed({ peerId: p.peerId, channelId: p.channelId, forEveryone: Boolean(p.forEveryone) });
     case 'chat.backfill': return core.chat.requestBackfill(p.peerId, p);
-    case 'chat.identity': return core.chat.profile(p);
+    case 'chat.identity': {
+      // A device that joined an account keeps the account's @nick: it is changed from the device with the key.
+      const cur = String(core.state.chatIdentity?.handle || '');
+      if (core.joinedAccount && p.handle !== undefined && String(p.handle || '').trim().toLowerCase().replace(/^@+/, '') !== cur)
+        fail(`Este equipo es parte de @${cur}: el @apodo se cambia desde el equipo con la llave de la cuenta.`, 409);
+      return core.chat.profile(p);
+    }
     case 'remote.reconnect': {
       core.remoteChat.reconnectNow();
       return core.remoteChat.snapshot();
@@ -523,6 +529,26 @@ export async function executeOwnerAction(core, action, p, auth) {
     case 'account.status': {
       return { account: core.accountSummary(), directory: core.directoryStatus || null };
     }
+    // Easy device linking (core/account-link.js). Approving is deliberately absent here: only the native process can
+    // approve, with its own system prompt and a one-shot grant (app/main.js, Android WebAppActivity).
+    case 'account.link.offer': core.rate('account-link-offer', 10); return core.accountLink.createOffer();
+    case 'account.link.cancel': return core.accountLink.cancelOffer();
+    case 'account.link.requests': return core.accountLink.requests();
+    case 'account.link.reject': return core.accountLink.rejectRequest(p.id);
+    case 'account.link.join': core.rate('account-link-join', 10); return core.accountLink.requestJoin({ url: p.url, confirm: p.confirm === true });
+    case 'account.link.join-qr': return core.accountLink.joinQr();
+    case 'account.link.confirm': return core.accountLink.confirmJoin({ confirm: p.confirm === true });
+    case 'account.link.inspect': return core.accountLink.inspectJoin(p.url);
+    case 'account.link.status': return core.accountLink.status();
+    case 'account.link.leave': {
+      core.requireStepupIfSecured(auth);
+      if (p.confirm !== true) fail('Confirmá que querés sacar este equipo de la cuenta.');
+      return core.accountLink.leave();
+    }
+    case 'account.device.remove': {
+      core.requireStepupIfSecured(auth);
+      return core.removeAccountDevice(String(p.id || ''));
+    }
     case 'identity.recover': {
       // Older screens: now the same as account.recover (@nick + phrase + authenticator code).
       if (!p.nick || !p.code) fail('Ingresá tu @apodo, tu frase y un código del autenticador.');
@@ -717,6 +743,8 @@ export async function executeOwnerAction(core, action, p, auth) {
       core.save(); core.emit('change');
       return {};
     }
+    // Narrowing only: removing a channel from an integration. Adding goes through the native IPC (app/main.js).
+    case 'agent.channel.remove': return core.setAgentChannel({ id: p.id, channelId: p.channelId, enabled: false });
     case 'agent.update': {
       core.requireStepup(auth);
       const grant = core.state.agents.find(a => a.id === p.id); if (!grant) fail('La integración no existe.');
@@ -724,8 +752,10 @@ export async function executeOwnerAction(core, action, p, auth) {
         const name = cleanText(p.name, 60);
         if (name) grant.name = name;
       }
+      // Channels can only be taken away here; adding one needs the native grant (core.setAgentChannel).
       if (Array.isArray(p.channelIds)) {
-        grant.channelIds = p.channelIds.filter(c => core.state.channels.some(x => x.id === c));
+        const keep = new Set(p.channelIds);
+        grant.channelIds = (grant.channelIds || []).filter(c => keep.has(c));
       }
       if (Array.isArray(p.peerIds)) {
         grant.peerIds = [...new Set(p.peerIds.filter(id => core.state.peers.some(peer => peer.id === id)))];

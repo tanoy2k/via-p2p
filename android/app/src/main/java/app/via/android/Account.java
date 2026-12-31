@@ -90,9 +90,11 @@ final class Account {
     return AccountCrypto.spkiB64(s.identity.me.getString("publicKey"));
   }
 
-  /** ensureAccount(): a random Ed25519 account key from the first minute, stored next to the device seed. */
+  /** ensureAccount(): a random Ed25519 account key once the person creates an account (has a @nick), stored next to the device seed. */
   JSONObject ensureAccount() throws Exception {
     synchronized (s) {
+      // A phone that joined an account by easy linking never mints its own (AccountLink, B5).
+      if (s.identity.state.optBoolean("joined")) throw new IOException("Este celular es parte de tu cuenta: la llave está en el equipo donde la creaste.");
       JSONObject k = s.identity.state.optJSONObject("accountKey");
       if (k != null && !k.optString("privateKey").isEmpty()) return k;
       k = AccountCrypto.createAccount(new SecureRandom());
@@ -111,6 +113,11 @@ final class Account {
         JSONObject a = s.identity.state.optJSONObject("account");
         JSONObject map = a == null || a.optJSONObject("signed") == null ? null : a.getJSONObject("signed").optJSONObject("map");
         JSONArray devices = map == null || map.optJSONArray("devices") == null ? new JSONArray() : new JSONArray(map.getJSONArray("devices").toString());
+        String mine = myKey();
+        for (int i = 0; i < devices.length(); i++) {
+          JSONObject d = devices.optJSONObject(i);
+          if (d != null) d.put("self", mine.equals(AccountCrypto.spkiB64(d.optString("key")))).put("fingerprint", AccountLinkWire.fingerprint(d.optString("key")));
+        }
         return new JSONObject()
             .put("accountId", k.optString("accountId"))
             .put("version", map == null ? 0 : map.optLong("version", 0))
@@ -220,6 +227,15 @@ final class Account {
     if (!recoveredAccount.equals(AccountCrypto.spkiB64(map.getString("account"))))
       throw new IOException("La copia de recuperación no corresponde a esa cuenta.");
     synchronized (s) {
+      // Recovering puts the account key here: this phone is no longer a joined one (AccountLink).
+      JSONObject prev = s.identity.state.optJSONObject("accountKey");
+      if (prev != null && !prev.optString("privateKey").isEmpty() && !prev.optString("accountId").equals(check.getString("accountId"))) {
+        JSONArray retired = s.identity.state.optJSONArray("retiredAccounts");
+        if (retired == null) retired = new JSONArray();
+        retired.put(new JSONObject(prev.toString()).put("retiredAt", System.currentTimeMillis()));
+        s.identity.state.put("retiredAccounts", retired);
+      }
+      s.identity.state.remove("joined");
       s.identity.state.put(
           "accountKey",
           new JSONObject()
@@ -260,6 +276,9 @@ final class Account {
     String nick = nick();
     JSONObject cfg = relay();
     if (nick.isEmpty() || cfg == null) return;
+    synchronized (s) {
+      if (s.identity.state.optBoolean("joined")) return; // the key holder publishes the account
+    }
     // A failed publish (offline, 409) is retried at most once a minute, not on every 2 s tick.
     if (!force && directoryStatus != null && !directoryStatus.optBoolean("ok") && System.currentTimeMillis() - lastAttemptAt < 60000) return;
     synchronized (this) {
@@ -383,6 +402,7 @@ final class Account {
       if (user == null || user.optJSONObject("signed") == null || !k.getString("accountId").equals(user.optString("accountId"))) return;
       boolean changed = false;
       List<String> dropped = new ArrayList<>();
+      List<String> newDevices = new ArrayList<>();
       synchronized (s) {
         JSONObject a = publicState();
         JSONObject cur = a.optJSONObject("signed");
@@ -436,6 +456,7 @@ final class Account {
                   .put("via", new JSONObject().put("nick", nick).put("shortHandle", "@" + nick))
                   .put("ownDevice", true)
                   .put("addedAt", System.currentTimeMillis()));
+          if (known > 0) newDevices.add(name);
           changed = true;
         }
         for (int j = 0; j < peers.length(); j++) {
@@ -452,6 +473,9 @@ final class Account {
         if (changed) s.identity.save();
       }
       for (String id : dropped) s.revoke(id);
+      // Every device of the account hears about a new one (should-fix 6).
+      for (String n : newDevices)
+        s.notifyIncoming("Se sumó un equipo a tu cuenta", AccountLinkWire.cleanDeviceName(n, "Un equipo") + " · si no fuiste vos, quitalo desde Ajustes → Mis equipos.", "settings");
       if (changed || !dropped.isEmpty()) {
         s.changed();
         if (s.remoteChat != null) s.remoteChat.tick();
@@ -496,6 +520,45 @@ final class Account {
     s.changed();
     String person = person();
     return new JSONObject().put("id", entry.getString("id")).put("name", entry.getString("name")).put("nick", nick).put("person", person.isEmpty() ? nick : person);
+  }
+
+  /** account.device.remove: the account key signs the next map version without that device (never this one). */
+  JSONObject removeDevice(String deviceId) throws Exception {
+    String nick = nick();
+    JSONObject k;
+    synchronized (s) {
+      if (s.identity.state.optBoolean("joined")) throw new IOException("Solo el equipo con la llave de la cuenta puede quitar equipos.");
+      k = s.identity.state.optJSONObject("accountKey");
+    }
+    if (k == null || k.optString("privateKey").isEmpty()) throw new IOException("Solo el equipo con la llave de la cuenta puede quitar equipos.");
+    if (nick.isEmpty()) throw new IOException("Tu cuenta todavía no tiene equipos publicados.");
+    String removedName;
+    synchronized (s) {
+      JSONObject cur = publicState().optJSONObject("signed");
+      JSONObject map = cur == null ? null : cur.optJSONObject("map");
+      if (map == null) throw new IOException("Tu cuenta todavía no tiene equipos publicados.");
+      JSONObject self = AccountCrypto.deviceIn(map, s.identity.me.getString("publicKey"));
+      if (self != null && self.optString("id").equals(deviceId)) throw new IOException("No podés quitar este mismo equipo.");
+      JSONArray keep = new JSONArray();
+      removedName = null;
+      JSONArray devices = map.getJSONArray("devices");
+      for (int i = 0; i < devices.length(); i++) {
+        JSONObject d = devices.getJSONObject(i);
+        if (d.optString("id").equals(deviceId)) removedName = d.optString("name");
+        else keep.put(d);
+      }
+      if (removedName == null) throw new IOException("Ese equipo no está en tu cuenta.");
+      JSONObject signed = AccountCrypto.signDeviceMap(k.getString("privateKey"), k.getString("account"), nick, map.getLong("version") + 1, keep, System.currentTimeMillis());
+      publicState().put("signed", signed);
+      s.identity.save();
+    }
+    publishNow();
+    JSONObject st = directoryStatus;
+    if (st == null || !st.optBoolean("ok"))
+      throw new IOException("Quitamos «" + removedName + "» en este celular, pero no se pudo publicar (" + (st != null && !st.optString("error").isEmpty() ? st.optString("error") : "sin conexión") + "). Se reintenta solo.");
+    syncDevices();
+    s.changed();
+    return new JSONObject().put("removed", deviceId).put("name", removedName);
   }
 
   /**
@@ -849,12 +912,16 @@ final class Account {
     return added;
   }
 
-  /** Called from the service tick: account key on first run, directory publish, own devices every ~30 s. */
+  /**
+   * Called from the service tick: directory publish and own devices every ~30 s. The account key is minted only once
+   * the person creates an account (a @nick) and this phone did not join one: a fresh phone that is about to scan the
+   * computer's code must not have an account of its own (B5).
+   */
   void tick() {
     if (s.identity == null) return;
     boolean has;
     synchronized (s) {
-      has = s.identity.state.optJSONObject("accountKey") != null;
+      has = s.identity.state.optJSONObject("accountKey") != null || s.identity.state.optBoolean("joined") || nick().isEmpty();
     }
     if (!has && !ensuring) {
       ensuring = true;

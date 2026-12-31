@@ -3,7 +3,7 @@
   const TOKEN_KEY = 'via_v2_owner_token';
   const PREVIEW_CACHE_KEY = 'via_v2_preview_cache_v5';
   try { localStorage.removeItem('via_v2_preview_cache_v1'); localStorage.removeItem('via_v2_preview_cache_v2'); localStorage.removeItem('via_v2_preview_cache_v3'); localStorage.removeItem('via_v2_preview_cache_v4'); } catch {}
-  const PREVIEW_CACHE_MAX = 250;
+  const PREVIEW_CACHE_MAX = 36;
   const PREVIEW_META_TTL_MS = 7 * 24 * 60 * 60 * 1000;
   const PREVIEW_VIDEO_TTL_MS = 12 * 60 * 1000;
   let ownerToken = '';
@@ -101,6 +101,7 @@
         if (!v || typeof v !== 'object') continue;
         if (now - Number(v._cachedAt || 0) > PREVIEW_META_TTL_MS) continue;
         previewCacheMem.set(k, v);
+        if (previewCacheMem.size >= PREVIEW_CACHE_MAX) break;
       }
     } catch {}
     return previewCacheMem;
@@ -142,6 +143,8 @@
       map.delete(key);
       return null;
     }
+    map.delete(key);
+    map.set(key, hit);
     const videoFresh = Boolean(hit.videoUrl) && (now - Number(hit._videoCachedAt || 0) < PREVIEW_VIDEO_TTL_MS);
     return {
       ...hit,
@@ -211,7 +214,9 @@
       _cachedAt: now,
       _videoCachedAt: nextVideo ? now : Number(base._videoCachedAt || 0),
     };
+    map.delete(key);
     map.set(key, merged);
+    while (map.size > PREVIEW_CACHE_MAX) map.delete(map.keys().next().value);
     scheduleFlushPreviewCache();
     return merged;
   }

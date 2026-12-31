@@ -84,7 +84,7 @@ final class RemoteChat extends WebSocketListener {
       if(socket!=null&&status.equals("online")&&System.currentTimeMillis()-pingAt>30000){if(pingAt>0&&System.currentTimeMillis()-pongAt>90000){socket.cancel();return;}pingAt=System.currentTimeMillis();socket.send("ping");}
     }catch(Exception ignored){}
   }
-  JSONArray allowed()throws Exception{ArrayList<String> values=new ArrayList<>();JSONArray peers=s.peers();for(int i=0;i<peers.length();i++){String pk=peers.getJSONObject(i).optString("publicKey","");if(pk.isEmpty())continue;try{values.add(RemoteCrypto.address(pk));}catch(Exception ignored){}}Collections.sort(values);return new JSONArray(values);}
+  JSONArray allowed()throws Exception{ArrayList<String> values=new ArrayList<>();JSONArray peers=s.peers();for(int i=0;i<peers.length();i++){String pk=peers.getJSONObject(i).optString("publicKey","");if(pk.isEmpty())continue;try{values.add(RemoteCrypto.address(pk));}catch(Exception ignored){}}AccountLink al=s.accountLink;if(al!=null)values.addAll(al.relayAllowed());Collections.sort(values);return new JSONArray(values);}
   synchronized void connect()throws Exception{
     peerSignature=allowed().toString();crypto=new RemoteCrypto(s.identity,pqPins());change("connecting","");String address=RemoteCrypto.address(s.identity.me.getString("publicKey"));pingAt=0;pongAt=System.currentTimeMillis();helloAt=pongAt;connectingAt=pongAt;
     Request req=new Request.Builder().url(settings().getString("endpoint").replace("https:","wss:")+"/v1/connect/"+address).header("Sec-WebSocket-Protocol","via.v1, token."+settings().getString("accessKey")).build();socket=client.newWebSocket(req,this);
@@ -104,7 +104,10 @@ final class RemoteChat extends WebSocketListener {
       if(groupWait.remove(k,w))w.future.complete(frame);return;}
     if(type.equals("limited")){blocked=true;blockedUntil=(System.currentTimeMillis()/86400000+1)*86400000;return;}
     if(type.equals("ready")){retry=0;JSONArray caps=frame.optJSONArray("caps");boolean mbCap=false,grCap=false;if(caps!=null)for(int c=0;c<caps.length();c++){if("mailbox1".equals(caps.optString(c)))mbCap=true;if("groups1".equals(caps.optString(c)))grCap=true;}mailboxCap=mbCap;groupsCap=grCap;change("online","");Mailbox mb=s.mailbox;if(mb!=null&&mbCap)mb.onReady();JSONArray peers=s.peers();for(int i=0;i<peers.length();i++){JSONObject peer=peers.getJSONObject(i);if(peer.optString("publicKey").isEmpty()||isPeerReachableLocally(peer.optString("id")))continue;try{relay(peer,relayHello(peer));}catch(Exception ignored){}}return;}
-    if(!type.equals("relay")||crypto==null)return;JSONObject peer=null;JSONArray peers=s.peers();for(int i=0;i<peers.length();i++){JSONObject candidate=peers.getJSONObject(i);String pk=candidate.optString("publicKey","");if(pk.isEmpty())continue;try{if(RemoteCrypto.address(pk).equals(frame.optString("from"))){peer=candidate;break;}}catch(Exception ignored){}}
+    if(!type.equals("relay")||crypto==null)return;
+    // Easy device linking (AccountLink): frames from a device that is not a contact yet, each checked there.
+    {AccountLink al=s.accountLink;if(al!=null&&al.onFrame(frame))return;}
+    JSONObject peer=null;JSONArray peers=s.peers();for(int i=0;i<peers.length();i++){JSONObject candidate=peers.getJSONObject(i);String pk=candidate.optString("publicKey","");if(pk.isEmpty())continue;try{if(RemoteCrypto.address(pk).equals(frame.optString("from"))){peer=candidate;break;}}catch(Exception ignored){}}
     if(peer==null&&s.identity.state.optBoolean("allowAnonymousMessages",true)){
       JSONObject payloadPreview=frame.optJSONObject("payload");
       String fp=payloadPreview!=null?payloadPreview.optString("fromPublicKey",""):"";
