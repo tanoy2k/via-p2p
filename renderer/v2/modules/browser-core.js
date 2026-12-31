@@ -7,15 +7,34 @@
   const listeners = new Set();
   let state = null, relay = null, relayLib = null, saving = null, started = null, cfg = null, me = null;
 
+  let disconnecting = false, deletion = null;
+  const timers = [];
+  const channel = eligible() && window.BroadcastChannel ? new window.BroadcastChannel('via-browser-session') : null;
+  function disconnect() {
+    disconnecting = true;
+    timers.splice(0).forEach(clearInterval);
+    try { mailbox?.stop(); } catch {}
+    try { relay?.close(); } catch {}
+    relay = null;
+    listeners.clear();
+  }
+  if (channel) channel.onmessage = event => {
+    if (event.data === 'disconnect') disconnect();
+    if (event.data === 'forgotten') { disconnect(); sessionStorage.clear(); location.replace('/v2/'); }
+  };
+
   const idb = (mode, fn) => new Promise((resolve, reject) => {
+    if (disconnecting) return reject(new Error('Sesión cerrada.'));
     const open = indexedDB.open(DB, 1);
     open.onupgradeneeded = () => open.result.createObjectStore(STORE);
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
+      open.result.onversionchange = () => { disconnect(); open.result.close(); };
+      if (disconnecting) { open.result.close(); reject(new Error('Sesión cerrada.')); return; }
       const tx = open.result.transaction(STORE, mode);
       const req = fn(tx.objectStore(STORE));
       tx.oncomplete = () => { open.result.close(); resolve(req?.result); };
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = tx.onabort = () => { open.result.close(); reject(tx.error); };
     };
   });
   const clean = (v, n = 200) => String(v ?? '').trim().slice(0, n);
@@ -189,6 +208,7 @@
     const c = await relayConfig();
     if (!c || relay) return;
     relayLib = relayLib || await import('/web-relay.js');
+    if (disconnecting || relay) return;
     const identity = {
       id: me.address, address: me.address, privateKey: me.privateKey, publicKeyPem: me.publicKey,
       spkiB64Url: relayLib.b64uEncode(me.spki), name: state.profile?.person || 'Vía Web', alias: state.profile?.nick ? `@${state.profile.nick}` : 'Vía Web',
@@ -235,6 +255,7 @@
     // Relay mailbox: publish my mailbox key and pull on connect; delivered receipts for what waited there.
     mbLib = mbLib || await import('/web-mailbox.js').catch(() => null);
     if (mbLib && await mbLib.mailboxSupported()) {
+      if (disconnecting) return;
       const addrCache = new Map();
       const addrOf = async (p) => { if (!addrCache.has(p.publicKey)) addrCache.set(p.publicKey, await relayLib.sha256Hex(relayLib.pemToDer(p.publicKey))); return addrCache.get(p.publicKey); };
       mailbox = new mbLib.WebMailbox({
@@ -247,6 +268,7 @@
       relay.onMailboxFrame = (f) => mailbox.frame(f);
       relay.onClose = () => mailbox.stop();
     }
+    if (disconnecting) return;
     relay.onDelivered = async (peer, ids) => {
       for (const id of (Array.isArray(ids) ? ids : []).slice(0, 50)) {
         const m = state.messages.find((x) => x.id === id && x.peerId === convOf(peer) && x.direction === 'out');
@@ -265,9 +287,9 @@
       if (!m.reactions.self && !m.reactions.peer) delete m.reactions;
       changed();
     };
-    setInterval(() => { void flushPending(); }, 15000);
-    setInterval(() => { void syncTick(false); }, 5000);
-    setInterval(() => { void syncOwnDevices(); }, 60000);
+    timers.push(setInterval(() => { void flushPending(); }, 15000));
+    timers.push(setInterval(() => { void syncTick(false); }, 5000));
+    timers.push(setInterval(() => { void syncOwnDevices(); }, 60000));
   }
 
   // --- Mirror with my other devices (docs/sync.md §4; same log as core/device-sync.js) --------------------------
@@ -430,7 +452,7 @@
     const nick = prof.nick || 'usuario', person = prof.person || nick;
     const routes = relay?.snapshot?.() || { status: 'connecting', peers: [] };
     return {
-      appVersion: '0.15.3',
+      appVersion: '0.15.6',
       identity: { public: { name: person, id: me?.address || `web-${nick}` } },
       device: { name: `Vía Web (${person})`, platform: 'web', addresses: [], via: { nick } },
       devices: people(),
@@ -572,9 +594,11 @@
 
   // --- Public surface ----------------------------------------------------------------------------------------
   async function start() {
+    if (disconnecting) throw new Error('Sesión cerrada.');
     if (started) return started;
     started = (async () => {
       await load();
+      if (disconnecting) return false;
       me = await window.ViaWebKey.get();
       if (!me.sessions) return false; // P-256 fallback: no E2EE sessions possible in this browser
       if (state.profile?.nick) { await startRelay(); void syncOwnDevices(); }
@@ -601,16 +625,32 @@
     eligible,
     get active() { return eligible() && Boolean(state?.profile?.nick) && Boolean(me?.sessions); },
     start, adopt,
-    // Sign out of this browser: forget the account, its history and this browser's device key, so the next visit
-    // starts clean (enter another @nick, recover, or link again by QR). Other devices keep everything.
-    async signOut() {
-      try { relay?.close?.(); } catch {}
-      relay = null;
-      const drop = (name) => new Promise((resolve) => { try { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => resolve(); } catch { resolve(); } });
-      await Promise.all(['via-browser-core', 'via-web-key'].map(drop));
-      try { for (const k of Object.keys(localStorage)) if (/^via[_-]/i.test(k)) localStorage.removeItem(k); } catch {}
-      try { sessionStorage.clear(); } catch {}
-      state = null; me = null; started = null;
+    get disconnecting() { return disconnecting; },
+    signOut(confirmLoss, blocked) {
+      if (deletion) return deletion;
+      deletion = window.ViaWebAccount.exclusive(async () => {
+        for (const nick of await window.ViaWebAccount.accounts()) {
+          if (confirmLoss?.(nick) !== true) return false;
+        }
+        disconnect();
+        channel?.postMessage('disconnect');
+        await saving;
+        const drop = (name, message) => new Promise((resolve, reject) => {
+          const request = indexedDB.deleteDatabase(name);
+          request.onblocked = () => blocked?.();
+          request.onsuccess = () => resolve();
+          request.onerror = () => reject(new Error(message));
+        });
+        // Keep the key until history deletion has definitely succeeded.
+        await drop(DB, 'No se pudo borrar el historial. Volvé a intentar.');
+        await drop('via-web-key', 'No se pudieron borrar las llaves. Volvé a intentar.');
+        try { for (const k of Object.keys(localStorage)) if (/^via[_-]/i.test(k)) localStorage.removeItem(k); } catch {}
+        try { sessionStorage.clear(); } catch {}
+        state = null; me = null; started = null;
+        channel?.postMessage('forgotten');
+        return true;
+      }).finally(() => { deletion = null; });
+      return deletion;
     },
     // QR linking: another of my devices signed this browser's key into the account map. Adopt the account only if
     // the published map really lists this key (the approval itself came through Pages/relay and proves nothing).

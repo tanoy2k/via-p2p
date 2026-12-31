@@ -9,6 +9,53 @@ is 0.x, minor versions may break compatibility.
 
 ## [Unreleased]
 
+## [0.15.6] - 2026-12-31
+
+### Added
+- **Add your other devices to the same account, the easy way.** A new phone joins by scanning the QR shown on the
+  computer (Ajustes → Mis equipos → «Vincular un celular»); a new computer shows its own QR and the phone scans it
+  (Mis equipos → «Vincular una computadora»). The device that holds the account key confirms with Touch ID, the
+  system password or the fingerprint, and the new device asks «¿Es TU cuenta @nick?» after checking the nick against
+  the directory. A short PIN shown on the new phone is typed on the computer, so a leaked code is useless on its own.
+  See [Linking a device](docs/account-link.md).
+- **Mis equipos** is the first entry in Ajustes: every device of the account with its platform, the date it was
+  added and a short fingerprint, «Este equipo», one-tap removal (behind the fingerprint on Android) and a notice on
+  every device when one is added. A linked device shows «Este equipo es parte de la cuenta @nick» with a way out.
+- **Keep your account when moving from the Labs build on macOS.** On first start Vía offers to bring the Labs
+  account over (chats, contacts and files). The Mac asks for your password once; the Labs folder is left untouched
+  and nothing is replaced if Vía already has data.
+- Local full-text search over chat history.
+- **Give an existing agent access to another channel** from Ajustes → Agentes IA → Canales, without a new token.
+  Adding a channel asks for Touch ID or the system password on the computer; removing one is immediate.
+
+### Changed
+- A fresh install no longer creates an account silently: the welcome screen offers «Escanear el QR de la
+  computadora», «Recuperar con mi llave» or «Crear una cuenta nueva».
+- Feed previews hydrate in bounded batches and reuse recent previews while scrolling.
+
+### Security
+- Approving a new device happens only in the native process after system authentication, with a one-shot grant
+  bound to that request; it is not reachable over HTTP, MCP or agent tokens. Existing account keys are never
+  deleted when a device joins another account; they are kept aside in the vault.
+
+This release also ships the changes listed under 0.15.5 and 0.15.4, which were not published separately.
+
+## [0.15.5] - 2026-12-28
+
+### Performance
+
+- Limit mounted chat history to 120 messages with overlapping pages, full-history search and anchored navigation.
+- Bound video warmup to three entries, cancel discarded downloads and enforce the size limit while streaming.
+- Add repeatable Electron chat and macOS launch benchmarks.
+
+## [0.15.4] - 2026-12-28
+
+### Fixed
+- Browser registration now checks local key storage before claiming a nickname. Forgetting a browser requires confirmation for each account.
+- Desktop sign-out stops the service and requires system authentication to reconnect. Failed window loads get a bounded retry.
+- File imports roll back on persistence failure. Android approvals expire after a minute. Phrase validation matches the core.
+- Installer delivery reports authorization errors without printing the server response.
+
 ### Added
 - **Explicit dual-network deployment (`Test` vs `Main`):** `infra/relay/wrangler.jsonc` now defines `env.staging`
   (`via-relay-staging`, `VIA_ACCOUNT_TTL_DAYS=30`) alongside production `via-relay`, paired with `relay:deploy:staging`,

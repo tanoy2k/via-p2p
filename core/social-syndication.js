@@ -36,13 +36,13 @@ function extractXParagraphs(tweet) {
 }
 
 async function fetchFxTwitterFullText(id) {
-  const body = await fetchText(`https://api.fxtwitter.com/status/${encodeURIComponent(id)}`, 3200, 'Via/1.0');
+  const body = await fetchText(`https://api.fxtwitter.com/status/${encodeURIComponent(id)}`, 10000, 'Via/1.0');
   if (!body) return null;
   try {
     const parsed = JSON.parse(body);
     const tweet = parsed?.tweet;
     let text = typeof tweet?.text === 'string' ? tweet.text : '';
-    if (!text) return null;
+    if (!tweet) return null;
     const facets = Array.isArray(tweet?.raw_text?.facets) ? tweet.raw_text.facets : [];
     const urls = [];
     for (const f of facets) {
@@ -59,7 +59,7 @@ async function fetchFxTwitterFullText(id) {
       .map(line => line.replace(/[ \t]+/g, ' ').trim())
       .filter(Boolean)
       .slice(0, 80);
-    return { paragraphs, urls };
+    return { paragraphs, urls, tweet };
   } catch {
     return null;
   }
@@ -140,9 +140,27 @@ async function xMedia(id) {
   const endpoint = new URL('https://cdn.syndication.twimg.com/tweet-result');
   endpoint.search = new URLSearchParams({ id, token: syndicationToken(id), lang: 'es' });
   const body = await fetchText(endpoint.href);
-  if (!body) return null;
   let data;
-  try { data = JSON.parse(body); } catch { return null; }
+  try { data = JSON.parse(body); } catch {}
+  // Syndication can deny public posts. Send only the numeric status ID to our existing reader.
+  if (!data || data.error || data.__typename === 'TweetUnavailable') {
+    const fx = await fetchFxTwitterFullText(id);
+    if (!fx) return null;
+    const { tweet, paragraphs } = fx;
+    const media = tweet.media?.all || [...(tweet.media?.photos || []), ...(tweet.media?.videos || [])];
+    const slides = [];
+    for (const item of media.slice(0, 24)) {
+      if (item?.type === 'photo' && safeX(item.url)) slides.push({ kind: 'image', src: largePhoto(item.url) });
+      if (['video', 'gif', 'animated_gif'].includes(item?.type) && safeX(item.url)) {
+        slides.push({ kind: 'video', src: item.url, poster: safeX(item.thumbnail_url) ? item.thumbnail_url : '' });
+      }
+    }
+    const pictures = slides.map(s => s.kind === 'image' ? s.src : s.poster).filter(Boolean);
+    const videos = slides.filter(s => s.kind === 'video').map(s => s.src);
+    return { pictures, videos, slides, hasVideo: Boolean(videos.length), paragraphs, text: paragraphs.join('\n'),
+      author: tweet.author?.name, handle: tweet.author?.screen_name ? '@' + tweet.author.screen_name : undefined,
+      date: tweet.created_at };
+  }
   const pictures = [], videos = [], videoQualities = [], videoSubtitles = [], orderedSlots = [];
   let hasVideo = false;
   let durationSec = 0;
@@ -155,7 +173,20 @@ async function xMedia(id) {
     return idx === 0 ? 'HD' : `SD ${idx}`;
   };
   const collect = tweet => {
-    for (const media of tweet?.mediaDetails || []) {
+    const items = [tweet?.mediaDetails, tweet?.extended_entities?.media, tweet?.entities?.media]
+      .find(list => Array.isArray(list) && list.length);
+    if (!items && Array.isArray(tweet?.photos)) {
+      for (const photo of tweet.photos) if (safeX(photo?.url)) {
+        const src = largePhoto(photo.url);
+        pictures.push(src);
+        orderedSlots.push({ kind: 'image', src });
+      }
+    }
+    if (!items && safeX(tweet?.video?.poster)) {
+      pictures.push(tweet.video.poster);
+      hasVideo = true;
+    }
+    for (const media of items || []) {
       if (media.type === 'photo') {
         if (safeX(media.media_url_https)) {
           const picUrl = largePhoto(media.media_url_https);

@@ -172,6 +172,25 @@
       : `${Object.entries(env).map(([k, v]) => `${k}=${quote(String(v))}`).join(' ')} ${run}`;
   }
 
+  // Channels an integration can read and write. Adding one asks for Touch ID / the system password (desktop only);
+  // removing one is immediate. Other platforms list them read-only.
+  function renderAgentChannels(ag, channels, esc) {
+    if (!channels.length) return '';
+    // Full-workspace (operator) integrations already reach every channel: there is nothing to toggle.
+    if (ag.fullWorkspace || (Array.isArray(ag.channelIds) && ag.channelIds.includes('*'))) return `<details class="v2-agent-channels"><summary>Canales (todos)</summary><small>${esc(ag.name || 'Este agente')} tiene acceso a todo.</small></details>`;
+    const scope = new Set(Array.isArray(ag.channelIds) ? ag.channelIds : []);
+    const editable = Boolean(window.viaDesktop?.agentChannelAdd);
+    const rows = channels.map(ch => {
+      const on = scope.has(ch.id);
+      const name = ch.name || ch.handle || 'Canal';
+      return `<label class="v2-setting-line v2-agent-channel-row">
+          <div><strong>${esc(name)}</strong><small>${on ? 'Puede leer y escribir acá' : `Este agente va a poder leer y escribir en «${esc(name)}»`}</small></div>
+          <input type="checkbox" class="v2-switch" ${on ? 'checked' : ''} ${editable ? '' : 'disabled'} data-v2-agent-channel="${esc(ag.id)}::${esc(ch.id)}" aria-label="${esc(`Acceso de ${ag.name || 'el agente'} a ${name}`)}">
+        </label>`;
+    }).join('');
+    return `<details class="v2-agent-channels"><summary>Canales (${scope.size})</summary>${rows}${editable ? '' : '<small>Para cambiar los canales usá Vía en la computadora donde corre el agente.</small>'}</details>`;
+  }
+
   function renderAgentsPage(appState, esc) {
     const mcp = appState.mcp;
     const agents = Array.isArray(appState.agents) ? appState.agents : [];
@@ -233,7 +252,7 @@
           <div class="v2-agent-actions-inline">
             ${st.cls === 'is-live' ? `<button type="button" class="v2-btn v2-btn-ghost v2-btn-sm" data-v2-agent-revoke="${esc(ag.id)}">Revocar</button>` : ''}
           </div>
-        </div>`;
+        </div>${st.cls === 'is-live' ? renderAgentChannels(ag, channels, esc) : ''}`;
     }).join('') : `
       <div class="v2-setting-line">
         <div><strong>Sin agentes MCP vinculados todavía</strong><small>Generá arriba una credencial con TTL (1 semana o sin vencimiento) para operar este equipo.</small></div>

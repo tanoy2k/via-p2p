@@ -1,11 +1,15 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const api = {
+  logout: () => ipcRenderer.invoke('via:session:logout'),
   dismissSystemAuthSuggestion: () => ipcRenderer.invoke('via:system-auth:dismiss-suggestion'),
   onSystemAuthLocked: callback => ipcRenderer.on('system-auth-locked', () => callback()),
   systemAuthStatus: () => ipcRenderer.invoke('via:system-auth:status'),
   systemAuthUnlock: () => ipcRenderer.invoke('via:system-auth:unlock'),
   systemAuthConfigure: value => ipcRenderer.invoke('via:system-auth:configure', value),
   systemAuthConfirm: reason => ipcRenderer.invoke('via:system-auth:confirm', String(reason || '').slice(0, 200)),
+  accountLinkApprove: value => ipcRenderer.invoke('via:account-link:approve', { id: String(value?.id || ''), pin: String(value?.pin || ''), totpCode: String(value?.totpCode || '') }),
+  agentChannelAdd: value => ipcRenderer.invoke('via:agent-channel:add', { id: String(value?.id || ''), channelId: String(value?.channelId || '') }),
+  accountLinkApproveJoin: value => ipcRenderer.invoke('via:account-link:approve-join', { url: String(value?.url || ''), totpCode: String(value?.totpCode || '') }),
   onNotificationOpen: callback => ipcRenderer.on('notification-open', (_event, value) => callback(value)),
   onAgentReview: callback => ipcRenderer.on('agent-review', () => callback()),
   preparedRemoteConfig: () => ipcRenderer.invoke('via:remote:prepared'),

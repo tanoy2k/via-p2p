@@ -82,6 +82,7 @@ public class ViaService extends Service {
   RemoteChat remoteChat;
   RemoteSetup remoteSetup;
   volatile Account account;
+  volatile AccountLink accountLink;
   volatile DeviceSync deviceSync;
   volatile Mailbox mailbox;
   volatile Groups groups;
@@ -175,6 +176,7 @@ public class ViaService extends Service {
                   });
             remoteSetup = new RemoteSetup(this);
             account = new Account(this);
+            accountLink = new AccountLink(this);
             deviceSync = new DeviceSync(syncHost());
             mailbox = new Mailbox(this);
             groups = new Groups(groupsHost());

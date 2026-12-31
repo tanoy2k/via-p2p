@@ -497,6 +497,15 @@ public class WebAppActivity extends ComponentActivity {
         return new WebResourceResponse("application/octet-stream", null, code, reason, h, new java.io.ByteArrayInputStream(new byte[0]));
     }
 
+    private static org.json.JSONObject errorJson(Exception e) {
+        try {
+            String m = e.getMessage();
+            return new org.json.JSONObject().put("error", m == null || m.isEmpty() ? "No se pudo completar." : m);
+        } catch (Exception ignored) {
+            return new org.json.JSONObject();
+        }
+    }
+
     private boolean bridgeOk(String token, String method) {
         boolean ok = mainFrameIsApp && token != null && java.security.MessageDigest.isEqual(
                 token.getBytes(java.nio.charset.StandardCharsets.UTF_8),
@@ -1031,6 +1040,74 @@ public class WebAppActivity extends ComponentActivity {
                 }));
             }
 
+            /**
+             * Easy device linking, flow B: this phone holds the account key and scanned a new computer's code. The
+             * system fingerprint/PIN sheet runs here and only then the account key signs the computer in; the answer
+             * goes to window.__viaAccountJoinDone(requestId, json). Without a screen lock there is nothing to check
+             * who is holding the phone, so it refuses.
+             */
+            @JavascriptInterface
+            public void approveAccountJoin(String bt, String requestId, String url, String totpCode) {
+                if (!bridgeOk(bt, "approveAccountJoin")) return;
+                final String id = requestId == null ? "" : (requestId.length() > 64 ? requestId.substring(0, 64) : requestId);
+                final String u = url == null ? "" : (url.length() > 1200 ? url.substring(0, 1200) : url);
+                final java.util.function.Consumer<org.json.JSONObject> reply = r -> runOnUiThread(() -> {
+                    String js = "window.__viaAccountJoinDone && window.__viaAccountJoinDone(" + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote(r.toString()) + ")";
+                    if (webView != null && mainFrameIsApp) webView.evaluateJavascript(js, null);
+                });
+                final ViaService svc = ViaService.instance;
+                org.json.JSONObject seen;
+                try {
+                    if (svc == null || svc.accountLink == null) throw new java.io.IOException("Servicio local iniciando, reintentá en un segundo.");
+                    seen = svc.accountLink.inspectJoin(u);
+                    // Same as the desktop: with an authenticator set up, a code is needed before the fingerprint sheet.
+                    if (svc.accountLink.needsTotp() && (totpCode == null || !totpCode.trim().matches("\\d{6}")))
+                        throw new java.io.IOException("Ingresá un código válido del autenticador.");
+                } catch (Exception e) {
+                    reply.accept(errorJson(e));
+                    return;
+                }
+                if (!ApprovalPrompt.available(WebAppActivity.this)) {
+                    reply.accept(errorJson(new java.io.IOException("Poné un bloqueo de pantalla (huella o PIN) en este celular para poder sumar equipos a tu cuenta.")));
+                    return;
+                }
+                final String reason = "Sumar «" + seen.optString("name") + "» a tu cuenta";
+                runOnUiThread(() -> ApprovalPrompt.show(WebAppActivity.this, reason, ok -> {
+                    if (!ok) { reply.accept(errorJson(new java.io.IOException("No se confirmó: la computadora no se sumó."))); return; }
+                    svc.work.execute(() -> {
+                        try { reply.accept(svc.accountLink.approveJoin(u, totpCode == null ? "" : totpCode)); }
+                        catch (Exception e) { reply.accept(errorJson(e)); }
+                    });
+                }));
+            }
+
+            /** Mis equipos → Quitar: the fingerprint/PIN sheet always runs; with an authenticator, its code too. */
+            @JavascriptInterface
+            public void removeAccountDevice(String bt, String requestId, String deviceId, String totpCode) {
+                if (!bridgeOk(bt, "removeAccountDevice")) return;
+                final String id = requestId == null ? "" : (requestId.length() > 64 ? requestId.substring(0, 64) : requestId);
+                final String dev = deviceId == null ? "" : (deviceId.length() > 128 ? deviceId.substring(0, 128) : deviceId);
+                final java.util.function.Consumer<org.json.JSONObject> reply = r -> runOnUiThread(() -> {
+                    String js = "window.__viaAccountJoinDone && window.__viaAccountJoinDone(" + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote(r.toString()) + ")";
+                    if (webView != null && mainFrameIsApp) webView.evaluateJavascript(js, null);
+                });
+                final ViaService svc = ViaService.instance;
+                if (svc == null || svc.account == null) { reply.accept(errorJson(new java.io.IOException("Servicio local iniciando, reintentá en un segundo."))); return; }
+                if (!ApprovalPrompt.available(WebAppActivity.this)) {
+                    reply.accept(errorJson(new java.io.IOException("Poné un bloqueo de pantalla (huella o PIN) en este celular para poder quitar equipos.")));
+                    return;
+                }
+                runOnUiThread(() -> ApprovalPrompt.show(WebAppActivity.this, "Quitar un equipo de tu cuenta", ok -> {
+                    if (!ok) { reply.accept(errorJson(new java.io.IOException("No se confirmó: no se quitó nada."))); return; }
+                    svc.work.execute(() -> {
+                        try {
+                            if (svc.identity.state.has("totp")) svc.identity.checkTotp(totpCode == null ? "" : totpCode);
+                            reply.accept(svc.account.removeDevice(dev));
+                        } catch (Exception e) { reply.accept(errorJson(e)); }
+                    });
+                }));
+            }
+
             @JavascriptInterface
             public void stopIncoming(String bt) {
                 if (!bridgeOk(bt, "stopIncoming")) return;
@@ -1508,6 +1585,31 @@ public class WebAppActivity extends ComponentActivity {
                         switch (action) {
                             case "account.status":
                                 return svc.account.status().toString();
+                            // Easy device linking (AccountLink). Approving a computer is not an action: only the
+                            // approveAccountJoin bridge, after the system fingerprint sheet, reaches approveJoin.
+                            case "account.link.join": {
+                                if (svc.accountLink == null) break;
+                                svc.rate("account-link-join", 10);
+                                return svc.accountLink.requestJoin(p.optString("url", ""), Boolean.TRUE.equals(p.opt("confirm"))).toString();
+                            }
+                            case "account.link.status":
+                                if (svc.accountLink == null) break;
+                                return svc.accountLink.status().toString();
+                            case "account.link.inspect":
+                                if (svc.accountLink == null) break;
+                                return svc.accountLink.inspectJoin(p.optString("url", "")).toString();
+                            case "account.link.offer":
+                            case "account.link.requests":
+                            case "account.link.join-qr":
+                                return new org.json.JSONObject().put("error", "Esto se hace desde la computadora: el celular escanea su pantalla.").toString();
+                            case "account.device.remove":
+                                // Only through removeAccountDevice (fingerprint sheet, then the authenticator if set up).
+                                return new org.json.JSONObject().put("error", "Quitá equipos desde Ajustes → Mis equipos.").toString();
+                            case "account.link.leave": {
+                                if (svc.accountLink == null) break;
+                                if (!Boolean.TRUE.equals(p.opt("confirm"))) return new org.json.JSONObject().put("error", "Confirmá que querés sacar este equipo de la cuenta.").toString();
+                                return svc.accountLink.leave().toString();
+                            }
                             case "account.protect":
                             case "identity.setupRecovery": {
                                 svc.identity.checkTotp(p.optString("totpCode", p.optString("code", "")));
@@ -1532,6 +1634,11 @@ public class WebAppActivity extends ComponentActivity {
                         String handle = p.optString("handle", "").trim().replaceAll("^@+", "").toLowerCase(java.util.Locale.ROOT);
                         if (!handle.matches("[a-z0-9._-]{2,24}"))
                             return new org.json.JSONObject().put("error", "El @apodo necesita entre 2 y 24 letras, números, punto o guion.").toString();
+                        if (svc.identity.state.optBoolean("joined")) {
+                            org.json.JSONObject curId = svc.identity.state.optJSONObject("chatIdentity");
+                            if (curId != null && !handle.equals(curId.optString("handle")))
+                                return new org.json.JSONObject().put("error", "Este celular es parte de @" + curId.optString("handle") + ": el @apodo se cambia desde el equipo con la llave.").toString();
+                        }
                         synchronized (svc) {
                             org.json.JSONObject cur = svc.identity.state.optJSONObject("chatIdentity");
                             org.json.JSONObject next = cur != null ? new org.json.JSONObject(cur.toString()) : new org.json.JSONObject();

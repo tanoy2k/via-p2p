@@ -1576,7 +1576,7 @@ export class LinkPreviews {
       const diskHit = this.mediaCache.getPreview(key);
       if (diskHit) {
         const incompleteVideo = Boolean(diskHit.hasVideo && !diskHit.videoUrl);
-        if (!detail && !incompleteVideo && (!cover || diskHit.image)) return diskHit;
+        if (!detail && (diskHit.image || (!cover && !incompleteVideo))) return diskHit;
         if (detail && !incompleteVideo && diskHit.image && (diskHit.videoUrl || (Array.isArray(diskHit.media) && diskHit.media.length) || diskHit.reader) && !diskHit.hasVideo) {
           return diskHit;
         }
@@ -2013,7 +2013,12 @@ export class LinkPreviews {
   }
 
   async loadCover(entry) {
+    if (entry.cover && !entry.quick.image && Date.now() >= entry.retryCoverAt) {
+      entry.cover = null;
+      entry.embed = null;
+    }
     if (!entry.cover) entry.cover = (async () => {
+      entry.retryCoverAt = Date.now() + 300000;
       const embed = entry.coverUrl ? null : await this.embedMedia(entry);
       const cover = entry.coverUrl || entry.data?.images?.[0] || embed?.pictures?.[0];
       if (cover) {

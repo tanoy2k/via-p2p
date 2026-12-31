@@ -94,6 +94,72 @@ function cleanCachedThumbUrl(rawUrl) {
     .replace(/&amp;/g, '&');
 }
 
+const imageFields = new Set(['thumb','src','image','poster','avatar','coverUrl']);
+function storeImage(dir, value) {
+  if (typeof value !== 'string' || !value.startsWith('data:image/') ||
+      value.length > 4 * Math.ceil(MAX_THUMB_BYTES / 3) + 64) return value;
+  const match = /^data:image\/(png|jpe?g|webp|gif|avif);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(value);
+  if (!match) return value;
+  const bytes = Buffer.from(match[2], 'base64');
+  if (!bytes.length || bytes.length > MAX_THUMB_BYTES) return value;
+  const name = crypto.createHash('sha256').update(bytes).digest('hex') + '.' + extFromContentType(match[1] === 'jpg' ? 'image/jpeg' : 'image/'+match[1]);
+  const file = path.join(dir,name);
+  if (!fs.existsSync(file)) {
+    const tmp = file + '.' + process.pid + '.tmp';
+    fs.writeFileSync(tmp,bytes,{mode:0o600});
+    fs.renameSync(tmp,file);
+  }
+  return '/api/cache/thumb/' + name;
+}
+
+function compactImages(dir, object) {
+  if (!object || typeof object !== 'object') return object;
+  if (Array.isArray(object)) return object.map(item=>compactImages(dir,item));
+  return Object.fromEntries(Object.entries(object).map(([key,value])=>{
+    if (imageFields.has(key) && typeof value === 'string') {
+      try { return [key,storeImage(dir,value)]; } catch { return [key,value]; }
+    }
+    return [key,compactImages(dir,value)];
+  }));
+}
+
+// Scan the compact JSON written by flushSync in bounded chunks. latin1 is
+// reversible byte-for-byte, even when a UTF-8 character straddles two reads.
+function readIndex(file,dir) {
+  const fd=fs.openSync(file,'r');
+  const chunk=Buffer.allocUnsafe(512*1024);
+  const pieces=[];
+  const pattern=/"(thumb|src|image|poster|avatar|coverUrl)":"data:image\//g;
+  let carry='', changed=false;
+  try {
+    for (;;) {
+      const n=fs.readSync(fd,chunk);
+      const data=carry+chunk.toString('latin1',0,n);
+      let start=0, end=n ? Math.max(0,data.length-48) : data.length;
+      pattern.lastIndex=0;
+      for (let m; (m=pattern.exec(data)) && m.index<end;) {
+        const finish=data.indexOf('"',pattern.lastIndex);
+        if (finish<0 && n && data.length-m.index < 6*1024*1024) {end=m.index;break;}
+        if (finish<0) break;
+        const offset=m.index+m[1].length+4;
+        const value=data.slice(offset,finish);
+        let src;
+        try { src=storeImage(dir,value); } catch { continue; }
+        if (src===value) continue;
+        changed=true;
+        pieces.push(Buffer.from(data.slice(start,offset)+src,'latin1'));
+        start=finish;
+        end=Math.max(start,end);
+        pattern.lastIndex=finish;
+      }
+      pieces.push(Buffer.from(data.slice(start,end),'latin1'));
+      if (!n) break;
+      carry=data.slice(end);
+    }
+  } finally { fs.closeSync(fd); }
+  return {parsed:JSON.parse(Buffer.concat(pieces).toString('utf8')),changed};
+}
+
 export class MediaCache {
   constructor(dataDir, options = {}) {
     this.root = path.join(dataDir, 'cache');
@@ -103,14 +169,21 @@ export class MediaCache {
     this.mediaTtlMs = Number(options.mediaTtlMs || MEDIA_TTL_MS);
     this.maxMediaFileBytes = Number(options.maxMediaFileBytes || MAX_MEDIA_FILE_BYTES);
     this.maxMediaTotalBytes = Number(options.maxMediaTotalBytes || MAX_MEDIA_TOTAL_BYTES);
-    this.previews = new Map();
+    if (options.deferPreviews) {
+      // Keep the index on disk until something actually needs preview metadata.
+      Object.defineProperty(this, 'previews', { configurable:true, get: () => {
+        Object.defineProperty(this, 'previews', {value:new Map(),writable:true,configurable:true});
+        this._loadIndex();
+        return this.previews;
+      }});
+    } else this.previews = new Map();
     this.thumbInFlight = new Set();
     this.mediaInFlight = new Set();
     this.saveTimer = null;
 
     fs.mkdirSync(this.thumbsDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.mediaDir, { recursive: true, mode: 0o700 });
-    this._loadIndex();
+    if (!options.deferPreviews) this._loadIndex();
     this.purgeExpiredMedia();
     this._purgeTimer = setInterval(() => this.purgeExpiredMedia(), PURGE_INTERVAL_MS);
     this._purgeTimer.unref?.();
@@ -128,13 +201,13 @@ export class MediaCache {
   _loadIndex() {
     try {
       if (!fs.existsSync(this.indexFile)) return;
-      const raw = fs.readFileSync(this.indexFile, 'utf8');
-      const parsed = JSON.parse(raw);
+      const {parsed,changed} = readIndex(this.indexFile,this.thumbsDir);
       if (!parsed || typeof parsed !== 'object') return;
       for (const [k, v] of Object.entries(parsed)) {
         if (!v || typeof v !== 'object') continue;
         this.previews.set(k, v);
       }
+      if (changed) this.flushSync();
     } catch {}
   }
 
@@ -240,7 +313,7 @@ export class MediaCache {
         : (remoteImage || prev.image || ''));
     const nextVideo = payload.videoUrl || payload.video || firstMediaVideo || prev.videoUrl || '';
 
-    const merged = {
+    const merged = compactImages(this.thumbsDir,{
       url: key,
       site: payload.site || prev.site || '',
       author: payload.author || payload.reader?.author || prev.author || '',
@@ -267,7 +340,7 @@ export class MediaCache {
       date: payload.date || prev.date || null,
       updatedAt: now,
       accessedAt: now,
-    };
+    });
     this.previews.set(key, merged);
     this._scheduleSave();
 
@@ -317,7 +390,7 @@ export class MediaCache {
   }
 
   getThumbPath(fileName) {
-    if (typeof fileName !== 'string' || !/^(?:(?:ag|usr)_[a-z0-9]{16}|[a-f0-9]{16})\.(?:jpg|jpeg|png|webp|gif|avif)$/i.test(fileName)) return null;
+    if (typeof fileName !== 'string' || !/^(?:(?:ag|usr)_[a-z0-9]{16}|[a-f0-9]{16}|[a-f0-9]{64})\.(?:jpg|jpeg|png|webp|gif|avif)$/i.test(fileName)) return null;
     const full = path.join(this.thumbsDir, fileName);
     return fs.existsSync(full) ? full : null;
   }
